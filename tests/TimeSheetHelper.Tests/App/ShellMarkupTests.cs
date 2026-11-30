@@ -155,11 +155,34 @@ public sealed class ShellMarkupTests
         var js = Read("wwwroot", "shell.js");
         var app = Read("Components", "App.razor");
 
-        foreach (var key in new[] { "tsh.theme", "tsh.panel" })
+        foreach (var key in new[] { "tsh.theme", "tsh.panel", "tsh.detailWidth" })
         {
             Assert.Contains($"\"{key}\"", js);
             Assert.Contains($"localStorage.getItem(\"{key}\")", app);
         }
+    }
+
+    [Fact]
+    public void Day_splitter_controls_the_detail_panel_with_the_same_minimum_width_everywhere()
+    {
+        var day = Read("Components", "Pages", "Day.razor");
+        var dayCss = Read("Components", "Pages", "Day.razor.css");
+        var panel = Read("Components", "Shared", "SlotDetailPanel.razor");
+        var js = Read("wwwroot", "shell.js");
+        var app = Read("Components", "App.razor");
+
+        var splitter = Regex.Match(day, "<div class=\"splitter\"[^>]*>").Value;
+        Assert.Contains("role=\"separator\"", splitter);
+        Assert.Contains("tabindex=\"0\"", splitter);
+        Assert.Contains("aria-label=", splitter);
+        var controls = Regex.Match(splitter, "aria-controls=\"([\\w-]+)\"").Groups[1].Value;
+        Assert.Contains($"id=\"{controls}\"", panel);
+        Assert.Contains(".splitter[aria-controls]", js);
+
+        var min = Regex.Match(js, "const DETAIL_MIN = (\\d+);").Groups[1].Value;
+        Assert.NotEmpty(min);
+        Assert.Contains($"clamp({min}px, var(--detail-w", dayCss);
+        Assert.Contains($"if(w>={min})", app);
     }
 
     [Fact]

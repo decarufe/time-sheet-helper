@@ -1,6 +1,11 @@
 // Navigation shell interop (nav-c contracts §1.2): shortcuts, theme and panel preferences. No dependency.
 const THEME_KEY = "tsh.theme";
 const PANEL_KEY = "tsh.panel";
+// Width in px of the day view's detail panel, set with its splitter ("--detail-w" on <html>; absent = the CSS default).
+const DETAIL_KEY = "tsh.detailWidth";
+const DETAIL_MIN = 320;
+const LIST_MIN = 480;
+const DETAIL_STEP = 16;
 
 let listener = null;
 let headObserver = null;
@@ -86,6 +91,136 @@ export function init(dotNetRef) {
   };
   document.addEventListener("keydown", listener);
   observeHeader();
+  applyStoredDetailWidth();
+  document.addEventListener("pointerdown", onSplitterPointerDown);
+  document.addEventListener("keydown", onSplitterKeyDown);
+  document.addEventListener("dblclick", onSplitterDoubleClick);
+  document.addEventListener("focusin", onSplitterFocus);
+}
+
+// Splitter between the day list and its detail panel: drag, arrow keys (Maj = larger steps), Home/End, double-click or
+// Entrée to go back to the default width. Delegated listeners, so the page can render the splitter at any time, and
+// nothing goes through the circuit while dragging.
+function splitterOf(target) {
+  return target instanceof Element ? target.closest(".splitter[aria-controls]") : null;
+}
+
+function splitterPanel(splitter) {
+  return document.getElementById(splitter.getAttribute("aria-controls"));
+}
+
+function detailBounds(splitter) {
+  const body = splitter.parentElement;
+  const max = Math.max(DETAIL_MIN, body.clientWidth - splitter.offsetWidth - LIST_MIN);
+  return { min: DETAIL_MIN, max };
+}
+
+function detailWidth(splitter) {
+  const panel = splitterPanel(splitter);
+  return panel ? Math.round(panel.getBoundingClientRect().width) : DETAIL_MIN;
+}
+
+function describeSplitter(splitter) {
+  const { min, max } = detailBounds(splitter);
+  const width = detailWidth(splitter);
+  splitter.setAttribute("aria-valuemin", String(min));
+  splitter.setAttribute("aria-valuemax", String(max));
+  splitter.setAttribute("aria-valuenow", String(width));
+  splitter.setAttribute("aria-valuetext", `Panneau de détail : ${width} px`);
+}
+
+function setDetailWidth(splitter, width) {
+  const { min, max } = detailBounds(splitter);
+  const clamped = Math.round(Math.min(max, Math.max(min, width)));
+  document.documentElement.style.setProperty("--detail-w", `${clamped}px`);
+  describeSplitter(splitter);
+  return clamped;
+}
+
+function resetDetailWidth(splitter) {
+  document.documentElement.style.removeProperty("--detail-w");
+  try {
+    localStorage.removeItem(DETAIL_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+  describeSplitter(splitter);
+}
+
+function applyStoredDetailWidth() {
+  const stored = Number.parseInt(read(DETAIL_KEY) ?? "", 10);
+  if (Number.isFinite(stored) && stored >= DETAIL_MIN) {
+    document.documentElement.style.setProperty("--detail-w", `${stored}px`);
+  }
+}
+
+function onSplitterPointerDown(e) {
+  const splitter = splitterOf(e.target);
+  if (!splitter || e.button !== 0 || !splitterPanel(splitter)) return;
+  e.preventDefault();
+  const startX = e.clientX;
+  const startWidth = detailWidth(splitter);
+  let width = startWidth;
+  splitter.setPointerCapture(e.pointerId);
+  document.documentElement.classList.add("resizing-detail");
+
+  // The panel is on the right: moving the pointer to the left widens it.
+  const move = (ev) => {
+    width = setDetailWidth(splitter, startWidth + (startX - ev.clientX));
+  };
+  const end = () => {
+    splitter.removeEventListener("pointermove", move);
+    splitter.removeEventListener("pointerup", end);
+    splitter.removeEventListener("pointercancel", end);
+    splitter.removeEventListener("lostpointercapture", end);
+    document.documentElement.classList.remove("resizing-detail");
+    if (width !== startWidth) write(DETAIL_KEY, String(width));
+  };
+  splitter.addEventListener("pointermove", move);
+  splitter.addEventListener("pointerup", end);
+  splitter.addEventListener("pointercancel", end);
+  splitter.addEventListener("lostpointercapture", end);
+}
+
+function onSplitterKeyDown(e) {
+  const splitter = splitterOf(e.target);
+  if (!splitter || e.altKey || e.ctrlKey || e.metaKey) return;
+  const step = e.shiftKey ? DETAIL_STEP * 4 : DETAIL_STEP;
+  const { min, max } = detailBounds(splitter);
+  const current = detailWidth(splitter);
+  let width;
+  switch (e.key) {
+    case "ArrowLeft":
+      width = current + step;
+      break;
+    case "ArrowRight":
+      width = current - step;
+      break;
+    case "Home":
+      width = min;
+      break;
+    case "End":
+      width = max;
+      break;
+    case "Enter":
+      e.preventDefault();
+      resetDetailWidth(splitter);
+      return;
+    default:
+      return;
+  }
+  e.preventDefault();
+  write(DETAIL_KEY, String(setDetailWidth(splitter, width)));
+}
+
+function onSplitterDoubleClick(e) {
+  const splitter = splitterOf(e.target);
+  if (splitter) resetDetailWidth(splitter);
+}
+
+function onSplitterFocus(e) {
+  const splitter = splitterOf(e.target);
+  if (splitter) describeSplitter(splitter);
 }
 
 export function getPrefs() {
@@ -161,5 +296,9 @@ export function dispose() {
   listener = null;
   headObserver?.disconnect();
   headObserver = null;
+  document.removeEventListener("pointerdown", onSplitterPointerDown);
+  document.removeEventListener("keydown", onSplitterKeyDown);
+  document.removeEventListener("dblclick", onSplitterDoubleClick);
+  document.removeEventListener("focusin", onSplitterFocus);
   releaseTrap();
 }

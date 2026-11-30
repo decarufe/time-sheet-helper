@@ -6,7 +6,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
-    <script>try{var t=localStorage.getItem("tsh.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;var p=localStorage.getItem("tsh.panel");if(p==="0")document.documentElement.dataset.panel="0"}catch(e){}</script>
+    <script>try{var t=localStorage.getItem("tsh.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;var p=localStorage.getItem("tsh.panel");if(p==="0")document.documentElement.dataset.panel="0";var w=parseInt(localStorage.getItem("tsh.detailWidth"),10);if(w>=320)document.documentElement.style.setProperty("--detail-w",w+"px")}catch(e){}</script>
     <link rel="icon" type="image/svg+xml" href="@Assets["favicon.svg"]" />
     <ResourcePreloader />
     <link rel="stylesheet" href="@Assets["app.css"]" />
