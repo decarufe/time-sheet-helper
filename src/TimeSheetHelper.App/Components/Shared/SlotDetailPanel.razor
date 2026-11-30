@@ -3,7 +3,7 @@
 @using TimeSheetHelper.Engine.Proposals
 
 @* Detail of the slots selected in the day view, always shown on the right of the list and refreshed with the selection. *@
-<aside class="detail-panel" aria-label="Détail de la sélection">
+<aside id="detail-panel" class="detail-panel" aria-label="Détail de la sélection">
     <div class="dp-head" aria-live="polite">
         @if (Rows.Count == 0)
         {

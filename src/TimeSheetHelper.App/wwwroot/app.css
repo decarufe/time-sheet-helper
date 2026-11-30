@@ -418,3 +418,10 @@ kbd {
 .app-main:has(.day-body) .week-head-in {
   max-width: 1680px;
 }
+
+/* While the day view's splitter is dragged (shell.js): the resize cursor everywhere and no text selection. */
+:root.resizing-detail,
+:root.resizing-detail * {
+  cursor: col-resize !important;
+  user-select: none;
+}

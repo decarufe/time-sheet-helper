@@ -182,6 +182,13 @@
                 </ol>
             </div>
 
+            @* Dragged and driven from the keyboard by shell.js; the width is kept in localStorage. *@
+            <div class="splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="detail-panel"
+                 aria-label="Redimensionner le panneau de détail"
+                 title="Glisser pour redimensionner le panneau (← → au clavier) · double-clic pour revenir à la largeur par défaut">
+                <span class="grip" aria-hidden="true"></span>
+            </div>
+
             <SlotDetailPanel Rows="SelectedRows()" Timeline="timeline" TimeZone="Allocator.TimeZone" Spans="@SelectionSpans()"
                              ReadOnly="IsSubmitted" Busy="busy" OnAssignCandidate="p => AssignCandidateAsync(p.Slot, p.TaskId)" />
         </div>
