@@ -23,7 +23,7 @@
 
 <PageTitle>Jour — Time Sheet Helper</PageTitle>
 
-<div class="day @(selection is null ? null : "has-selection")">
+<div class="day @(selection is null || IsSubmitted ? null : "has-selection")">
     @* The shell header shows the week (ShellWeekSync); the day navigation and the link to the week sit on its right. *@
     <PageHeader Title="@TimesheetUi.Capitalize(day.ToString("dddd d MMMM yyyy", TimesheetUi.French))">
         <Actions>
@@ -61,186 +61,130 @@
             <p class="notice submitted">La feuille de temps de cette semaine a été soumise : la journée est affichée en lecture seule.</p>
         }
 
-        <section class="summary" aria-label="Résumé de la journée">
-            <div class="totals @FlagClass">
-                <span class="big">@TimesheetUi.Hours(TotalHours) h</span>
-                <span class="muted">sur @TimesheetUi.Hours(TargetHours) h visées</span>
-                @if (TotalHours < TargetHours)
-                {
-                    <span class="gap">il manque @TimesheetUi.Hours(TargetHours - TotalHours) h</span>
-                }
-                else if (TotalHours > TargetHours)
-                {
-                    <span class="gap">@TimesheetUi.Hours(TotalHours - TargetHours) h de plus que l'objectif</span>
-                }
-            </div>
-            <ul class="task-hours">
-                @foreach (var (taskId, hours) in taskHours)
-                {
-                    <li style="@TimesheetUi.TaskStyle(taskId)" title="@TaskTip(taskId)">
-                        <span class="swatch" aria-hidden="true"></span>
-                        <span class="name">@TaskName(taskId)</span>
-                        <span class="hours">@TimesheetUi.Hours(hours) h</span>
-                        @if (TaskNotes(taskId) is { } notes)
+        <div class="day-body">
+            <div class="day-main">
+                <section class="summary" aria-label="Résumé de la journée">
+                    <div class="totals @FlagClass">
+                        <span class="big">@TimesheetUi.Hours(TotalHours) h</span>
+                        <span class="muted">sur @TimesheetUi.Hours(TargetHours) h visées</span>
+                        @if (TotalHours < TargetHours)
                         {
-                            <span class="task-note">@notes</span>
+                            <span class="gap">il manque @TimesheetUi.Hours(TargetHours - TotalHours) h</span>
                         }
-                    </li>
-                }
-                @if (unclassifiedHours > 0)
-                {
-                    <li class="unclassified">
-                        <span class="swatch" aria-hidden="true"></span>
-                        <span class="name">Non classé</span>
-                        <span class="hours">@TimesheetUi.Hours(unclassifiedHours) h</span>
-                    </li>
-                }
-                @if (taskHours.Count == 0 && unclassifiedHours == 0)
-                {
-                    <li class="muted">Aucune activité de travail détectée ce jour-là.</li>
-                }
-            </ul>
-            @if (timeline.Tasks.Values.All(t => t.IsIgnored))
-            {
-                <p class="muted">Aucune tâche Forecast : synchronisez-les depuis la page <a href="sources">Sources</a>.</p>
-            }
-        </section>
-
-        <div class="timeline-head">
-            <h2>Créneaux de 15 minutes</h2>
-            <label class="toggle">
-                <input type="checkbox" @bind="showWholeDay" @bind:after="ComputeVisible" />
-                Toute la journée
-            </label>
-        </div>
-        @if (!IsSubmitted)
-        {
-            <p class="hint muted">Cliquez sur un créneau pour le sélectionner, Maj+clic pour étendre la sélection, Ctrl+clic pour ajouter ou retirer des créneaux non consécutifs (Maj+↑/↓ au clavier, Échap pour annuler).</p>
-        }
-
-        <ol class="timeline" aria-label="Créneaux de la journée">
-            @for (var i = 0; i < visible.Count; i++)
-            {
-                var index = i;
-                var row = visible[i];
-                var slot = row.Slot;
-                var selected = IsSelected(index);
-                var expandedRow = expanded.Contains(slot.SlotStartUtc);
-                var clearable = TimesheetUi.HasContent(slot);
-                <li class="slot @KindClass(slot) @(row.Local.Minute == 0 ? "hour-start" : null) @(selected ? "selected" : null)"
-                    style="@(slot.TaskId is { } tid && slot.Kind != SlotKind.Ignored ? TimesheetUi.TaskStyle(tid) : null)">
-                    <div class="slot-line">
-                        <button type="button" class="slot-main" aria-pressed="@(selected ? "true" : "false")"
-                                title="@SlotTitle(row)" disabled="@IsSubmitted"
-                                @onclick="e => OnSlotClick(index, e)" @onkeydown="e => OnSlotKeyDown(index, e)">
-                            <span class="time">@row.Local.ToString("HH:mm")</span>
-                            <span class="band" aria-hidden="true"></span>
-                            <span class="label">@SlotLabel(slot)</span>
-                            @if (!string.IsNullOrEmpty(slot.Notes))
-                            {
-                                <span class="note" title="@slot.Notes">« @slot.Notes »</span>
-                            }
-                            @if (slot.Kind is not (SlotKind.Empty or SlotKind.ExcludedByOverride or SlotKind.Ignored or SlotKind.Removed))
-                            {
-                                <span class="kind-badge">@TimesheetUi.SlotKindLabel(slot.Kind)</span>
-                            }
-                            @if (slot.IsWork && slot.Kind != SlotKind.Override)
-                            {
-                                <span class="conf @TimesheetUi.ConfidenceClass(slot.Confidence)">@TimesheetUi.Percent(slot.Confidence)</span>
-                            }
-                        </button>
-                        @if (slot.Evidence.Count > 0)
+                        else if (TotalHours > TargetHours)
                         {
-                            <button type="button" class="expand" aria-expanded="@(expandedRow ? "true" : "false")"
-                                    aria-label="@(expandedRow ? "Masquer" : "Afficher") les preuves de @row.Local.ToString("HH:mm")"
-                                    @onclick="() => ToggleExpanded(slot.SlotStartUtc)">
-                                <span aria-hidden="true">@(expandedRow ? "▾" : "▸")</span> @slot.Evidence.Count
-                            </button>
-                        }
-                        @if (!IsSubmitted && PredictedTask(slot) is { } predicted)
-                        {
-                            <button type="button" class="confirm-slot" disabled="@busy"
-                                    title="Confirmer : @TaskName(predicted) (le moteur apprend de cette confirmation)"
-                                    aria-label="Confirmer @TaskName(predicted) pour le créneau de @row.Local.ToString("HH:mm")"
-                                    @onclick="() => ConfirmAsync([slot])">✓</button>
-                        }
-                        @if (!IsSubmitted && clearable)
-                        {
-                            <button type="button" class="remove" disabled="@busy"
-                                    title="Effacer le contenu de ce créneau : assignation et activités (définitif, avec confirmation)"
-                                    aria-label="Effacer le contenu du créneau de @row.Local.ToString("HH:mm")"
-                                    @onclick="() => AskRemove(row)">
-                                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
-                                    <path fill="currentColor" d="M6.5 1h3l.5 1H14v1.5H2V2h4zM3.5 5h9l-.6 9.1a1 1 0 0 1-1 .9H5.1a1 1 0 0 1-1-.9z" />
-                                </svg>
-                            </button>
+                            <span class="gap">@TimesheetUi.Hours(TotalHours - TargetHours) h de plus que l'objectif</span>
                         }
                     </div>
-                    @if (expandedRow)
-                    {
-                        <div class="evidence">
-                            @if (!IsSubmitted && TimesheetUi.IsUnclear(slot) && TimesheetUi.TopCandidates(slot, timeline!.Tasks) is { Count: > 0 } top)
-                            {
-                                <div class="candidates">
-                                    <p>Assignation peu claire — candidats les plus probables :</p>
-                                    <ul>
-                                        @foreach (var candidate in top)
-                                        {
-                                            var candidateTask = candidate.TaskId!.Value;
-                                            <li style="@TimesheetUi.TaskStyle(candidateTask)">
-                                                <span class="cand-name">@TaskName(candidateTask)</span>
-                                                <span class="conf @TimesheetUi.ConfidenceClass(candidate.Share)">@TimesheetUi.Percent(candidate.Share)</span>
-                                                <button type="button" class="cand-assign" disabled="@busy"
-                                                        title="Assigner ce créneau à @TaskName(candidateTask) avec un commentaire déduit des activités"
-                                                        @onclick="() => AssignCandidateAsync(slot, candidateTask)">Assigner</button>
-                                            </li>
-                                        }
-                                    </ul>
-                                </div>
-                            }
-                            else if (slot.Alternatives.Count > 0)
-                            {
-                                <p class="alternatives">
-                                    Autres candidats :
-                                    @string.Join(" · ", slot.Alternatives.Select(a => $"{CandidateLabel(a)} ({TimesheetUi.Percent(a.Share)})"))
-                                </p>
-                            }
-                            <ul>
-                                @foreach (var activity in Evidence(slot))
+                    <ul class="task-hours">
+                        @foreach (var (taskId, hours) in taskHours)
+                        {
+                            <li style="@TimesheetUi.TaskStyle(taskId)" title="@TaskTip(taskId)">
+                                <span class="swatch" aria-hidden="true"></span>
+                                <span class="name">@TaskName(taskId)</span>
+                                <span class="hours">@TimesheetUi.Hours(hours) h</span>
+                                @if (TaskNotes(taskId) is { } notes)
                                 {
-                                    <li>
-                                        <span class="ev-time">@ActivityTime(activity)</span>
-                                        <span class="ev-source">@TimesheetUi.SourceLabel(activity.Source)@(activity.Kind is { Length: > 0 } k ? $" · {k}" : "")</span>
-                                        <span class="ev-body">
-                                            @if (!string.IsNullOrWhiteSpace(activity.ProcessName))
-                                            {
-                                                <span class="ev-app">@activity.ProcessName</span>
-                                            }
-                                            @if (!string.IsNullOrWhiteSpace(activity.Title))
-                                            {
-                                                <span class="ev-title">@activity.Title</span>
-                                            }
-                                            @if (!string.IsNullOrWhiteSpace(activity.Subject) && activity.Subject != activity.Title)
-                                            {
-                                                <span class="ev-title">« @activity.Subject »</span>
-                                            }
-                                            @if ((activity.FilePath ?? activity.Folder) is { Length: > 0 } where)
-                                            {
-                                                <code>@where</code>
-                                            }
-                                            @if (!string.IsNullOrWhiteSpace(activity.Repo))
-                                            {
-                                                <span class="ev-repo">dépôt @activity.Repo</span>
-                                            }
-                                        </span>
-                                    </li>
+                                    <span class="task-note">@notes</span>
                                 }
-                            </ul>
-                        </div>
+                            </li>
+                        }
+                        @if (unclassifiedHours > 0)
+                        {
+                            <li class="unclassified">
+                                <span class="swatch" aria-hidden="true"></span>
+                                <span class="name">Non classé</span>
+                                <span class="hours">@TimesheetUi.Hours(unclassifiedHours) h</span>
+                            </li>
+                        }
+                        @if (taskHours.Count == 0 && unclassifiedHours == 0)
+                        {
+                            <li class="muted">Aucune activité de travail détectée ce jour-là.</li>
+                        }
+                    </ul>
+                    @if (timeline.Tasks.Values.All(t => t.IsIgnored))
+                    {
+                        <p class="muted">Aucune tâche Forecast : synchronisez-les depuis la page <a href="sources">Sources</a>.</p>
                     }
-                </li>
-            }
-        </ol>
+                </section>
+
+                <div class="timeline-head">
+                    <h2>Créneaux de 15 minutes</h2>
+                    <label class="toggle">
+                        <input type="checkbox" @bind="showWholeDay" @bind:after="ComputeVisible" />
+                        Toute la journée
+                    </label>
+                </div>
+                @if (!IsSubmitted)
+                {
+                    <p class="hint muted">Cliquez sur un créneau pour le sélectionner et voir son détail à droite, Maj+clic pour étendre la sélection, Ctrl+clic pour ajouter ou retirer des créneaux non consécutifs (Maj+↑/↓ au clavier, Échap pour annuler).</p>
+                }
+                else
+                {
+                    <p class="hint muted">Cliquez sur un ou plusieurs créneaux (Maj+clic, Ctrl+clic) pour voir leur détail à droite.</p>
+                }
+
+                <ol class="timeline" aria-label="Créneaux de la journée">
+                    @for (var i = 0; i < visible.Count; i++)
+                    {
+                        var index = i;
+                        var row = visible[i];
+                        var slot = row.Slot;
+                        var selected = IsSelected(index);
+                        var clearable = TimesheetUi.HasContent(slot);
+                        <li class="slot @KindClass(slot) @(row.Local.Minute == 0 ? "hour-start" : null) @(selected ? "selected" : null)"
+                            style="@(slot.TaskId is { } tid && slot.Kind != SlotKind.Ignored ? TimesheetUi.TaskStyle(tid) : null)">
+                            <div class="slot-line">
+                                <button type="button" class="slot-main" aria-pressed="@(selected ? "true" : "false")"
+                                        title="@SlotTitle(row)"
+                                        @onclick="e => OnSlotClick(index, e)" @onkeydown="e => OnSlotKeyDown(index, e)">
+                                    <span class="time">@row.Local.ToString("HH:mm")</span>
+                                    <span class="band" aria-hidden="true"></span>
+                                    <span class="label">@SlotLabel(slot)</span>
+                                    @if (!string.IsNullOrEmpty(slot.Notes))
+                                    {
+                                        <span class="note" title="@slot.Notes">« @slot.Notes »</span>
+                                    }
+                                    @if (slot.Kind is not (SlotKind.Empty or SlotKind.ExcludedByOverride or SlotKind.Ignored or SlotKind.Removed))
+                                    {
+                                        <span class="kind-badge">@TimesheetUi.SlotKindLabel(slot.Kind)</span>
+                                    }
+                                    @if (slot.IsWork && slot.Kind != SlotKind.Override)
+                                    {
+                                        <span class="conf @TimesheetUi.ConfidenceClass(slot.Confidence)">@TimesheetUi.Percent(slot.Confidence)</span>
+                                    }
+                                </button>
+                                @if (slot.Evidence.Count > 0)
+                                {
+                                    <span class="ev-count" title="@slot.Evidence.Count @(slot.Evidence.Count > 1 ? "activités" : "activité") : sélectionnez le créneau pour les voir dans le panneau de détail">@slot.Evidence.Count</span>
+                                }
+                                @if (!IsSubmitted && PredictedTask(slot) is { } predicted)
+                                {
+                                    <button type="button" class="confirm-slot" disabled="@busy"
+                                            title="Confirmer : @TaskName(predicted) (le moteur apprend de cette confirmation)"
+                                            aria-label="Confirmer @TaskName(predicted) pour le créneau de @row.Local.ToString("HH:mm")"
+                                            @onclick="() => ConfirmAsync([slot])">✓</button>
+                                }
+                                @if (!IsSubmitted && clearable)
+                                {
+                                    <button type="button" class="remove" disabled="@busy"
+                                            title="Effacer le contenu de ce créneau : assignation et activités (définitif, avec confirmation)"
+                                            aria-label="Effacer le contenu du créneau de @row.Local.ToString("HH:mm")"
+                                            @onclick="() => AskRemove(row)">
+                                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+                                            <path fill="currentColor" d="M6.5 1h3l.5 1H14v1.5H2V2h4zM3.5 5h9l-.6 9.1a1 1 0 0 1-1 .9H5.1a1 1 0 0 1-1-.9z" />
+                                        </svg>
+                                    </button>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ol>
+            </div>
+
+            <SlotDetailPanel Rows="SelectedRows()" Timeline="timeline" TimeZone="Allocator.TimeZone" Spans="@SelectionSpans()"
+                             ReadOnly="IsSubmitted" Busy="busy" OnAssignCandidate="p => AssignCandidateAsync(p.Slot, p.TaskId)" />
+        </div>
     }
 
     @if (pendingRule is { } pending)
@@ -345,7 +289,6 @@
     private List<VisibleSlot> visible = [];
     private List<(int TaskId, decimal Hours)> taskHours = [];
     private decimal unclassifiedHours;
-    private readonly HashSet<DateTime> expanded = [];
     private bool showWholeDay;
     private bool submitted;
     private string? loadError;
@@ -408,7 +351,6 @@
         pendingRemoval = null;
         lastCorrection = null;
         message = null;
-        expanded.Clear();
         await LoadAsync();
     }
 
@@ -560,6 +502,10 @@
         selection = null;
         picker = PickerMode.None;
     }
+
+    /// <summary>The selected rows for the detail panel, in time order.</summary>
+    private IReadOnlyList<SlotDetailPanel.Row> SelectedRows() =>
+        selection is { } s ? s.Indices.Order().Select(i => new SlotDetailPanel.Row(visible[i].Slot, visible[i].Local)).ToList() : [];
 
     private IEnumerable<SlotAssignment> SelectedSlots() =>
         selection is { } s ? s.Indices.Order().Select(i => visible[i].Slot) : [];
@@ -729,7 +675,7 @@
         await RunAsync(async () =>
         {
             await Weeks.AssignSlotStartsAsync([slot.SlotStartUtc], taskId, comment);
-            selection = null;
+            // The selection stays (LoadAsync keeps it by slot start) so the detail panel shows the new assignment at once.
             await LoadAsync();
             Inform($"Créneau assigné à {TaskName(taskId)}.");
         });
@@ -855,12 +801,6 @@
         lastCorrection = null;
     }
 
-    private void ToggleExpanded(DateTime slotStart)
-    {
-        if (!expanded.Remove(slotStart))
-            expanded.Add(slotStart);
-    }
-
     // Labels
 
     private string TaskName(int taskId) =>
@@ -868,22 +808,7 @@
 
     private string? TaskTip(int taskId) => TaskTooltips.For(timeline?.Tasks.GetValueOrDefault(taskId));
 
-    private string SlotLabel(SlotAssignment slot) => slot switch
-    {
-        { Kind: SlotKind.ExcludedByOverride } => "Pas du travail",
-        { Kind: SlotKind.Removed } => "",
-        { Kind: SlotKind.Ignored } => "Ignoré",
-        { IsWork: true, TaskId: { } id } => TaskName(id),
-        { IsWork: true, GroupKey: { } key } => $"Non classé · {TimesheetUi.GroupLabel(key)}",
-        { IsWork: true } => "Non classé",
-        { Kind: SlotKind.Empty, Evidence.Count: > 0 } => "Activité trop brève (non comptée)",
-        _ => "",
-    };
-
-    private string CandidateLabel(SlotCandidate candidate) =>
-        candidate.TaskId is { } id ? TaskName(id)
-        : candidate.GroupKey is { } key ? TimesheetUi.GroupLabel(key)
-        : "?";
+    private string SlotLabel(SlotAssignment slot) => TimesheetUi.SlotLabel(slot, timeline!.Tasks);
 
     private static string KindClass(SlotAssignment slot) => slot.Kind switch
     {
@@ -894,11 +819,7 @@
         _ => "kind-empty",
     };
 
-    private IEnumerable<ActivityEvent> Evidence(SlotAssignment slot) =>
-        slot.Evidence
-            .Select(id => timeline!.Activities.GetValueOrDefault(id))
-            .OfType<ActivityEvent>()
-            .OrderBy(a => a.StartUtc);
+    private IReadOnlyList<ActivityEvent> Evidence(SlotAssignment slot) => TimesheetUi.Evidence(slot, timeline!.Activities);
 
     private string SlotTitle(VisibleSlot row)
     {
@@ -920,13 +841,4 @@
         return string.Join("\n", parts);
     }
 
-    private string ActivityTime(ActivityEvent activity)
-    {
-        var tz = Allocator.TimeZone;
-        var start = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(activity.StartUtc, DateTimeKind.Utc), tz);
-        if (activity.EndUtc is not { } endUtc)
-            return start.ToString("HH:mm");
-        var end = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(endUtc, DateTimeKind.Utc), tz);
-        return $"{start:HH:mm}–{end:HH:mm}";
-    }
 }

@@ -354,4 +354,47 @@ public sealed class TimesheetUiTests
     public void Task_label_keeps_the_ignored_task_label() =>
         Assert.Equal(ForecastTask.IgnoredLabel,
             TimesheetUi.TaskLabel(new ForecastTask { ExternalId = ForecastTask.IgnoredExternalId, ProjectName = "", TaskName = "" }, 1));
+
+    [Fact]
+    public void Selection_activities_lists_each_activity_once_by_start_time_and_skips_unknown_ids()
+    {
+        var meeting = Fx.Act(TimeSheetHelper.Core.Activities.ActivitySource.Calendar, Fx.Mon(9), Fx.Mon(9, 30));
+        var code = Fx.Act(TimeSheetHelper.Core.Activities.ActivitySource.VsCode, Fx.Mon(9, 6), Fx.Mon(9, 20));
+        var mail = Fx.Act(TimeSheetHelper.Core.Activities.ActivitySource.VsCode, Fx.Mon(9, 20), null);
+        var activities = new Dictionary<long, TimeSheetHelper.Core.Activities.ActivityEvent> { [meeting.Id] = meeting, [code.Id] = code, [mail.Id] = mail };
+        var first = new SlotAssignment(Fx.Mon(9), SlotKind.Meeting, null, null, 1, [], [code.Id, meeting.Id], TimeSpan.Zero);
+        var second = new SlotAssignment(Fx.Mon(9, 15), SlotKind.Meeting, null, null, 1, [], [mail.Id, meeting.Id, code.Id, 999_999], TimeSpan.Zero);
+
+        Assert.Equal([meeting, code, mail], TimesheetUi.SelectionActivities([first, second], activities));
+        Assert.Equal([meeting, code], TimesheetUi.Evidence(first, activities));
+        Assert.Empty(TimesheetUi.SelectionActivities([], activities));
+    }
+
+    [Fact]
+    public void Slot_label_names_the_task_the_group_or_the_state_of_the_slot()
+    {
+        var tasks = new Dictionary<int, ForecastTask> { [1] = new() { Id = 1, ExternalId = "1", ProjectName = "P", TaskName = "A" } };
+        SlotAssignment S(SlotKind kind, int? taskId = null, string? key = null, params long[] evidence) =>
+            new(Fx.Mon(9), kind, taskId, key, 0.5, [], evidence, TimeSpan.Zero);
+
+        Assert.Equal("P / A", TimesheetUi.SlotLabel(S(SlotKind.Activity, 1), tasks));
+        Assert.Equal("P / A", TimesheetUi.SlotLabel(S(SlotKind.Override, 1), tasks));
+        Assert.Equal("Non classé · Dépôt : contoso/api", TimesheetUi.SlotLabel(S(SlotKind.Activity, key: "repo:contoso/api"), tasks));
+        Assert.Equal("Non classé", TimesheetUi.SlotLabel(S(SlotKind.Meeting), tasks));
+        Assert.Equal("Pas du travail", TimesheetUi.SlotLabel(S(SlotKind.ExcludedByOverride, 1), tasks));
+        Assert.Equal("Ignoré", TimesheetUi.SlotLabel(S(SlotKind.Ignored), tasks));
+        Assert.Equal("Activité trop brève (non comptée)", TimesheetUi.SlotLabel(S(SlotKind.Empty, evidence: 7), tasks));
+        Assert.Equal("", TimesheetUi.SlotLabel(S(SlotKind.Empty), tasks));
+        Assert.Equal("", TimesheetUi.SlotLabel(S(SlotKind.Removed), tasks));
+    }
+
+    [Fact]
+    public void Activity_time_is_local_with_its_end_when_it_has_one()
+    {
+        var span = Fx.Act(TimeSheetHelper.Core.Activities.ActivitySource.VsCode, Fx.Mon(8, 6), Fx.Mon(8, 40));
+        var point = Fx.Act(TimeSheetHelper.Core.Activities.ActivitySource.VsCode, Fx.Mon(8, 5), null);
+
+        Assert.Equal("08:06–08:40", TimesheetUi.ActivityTime(span, FixedTimeProvider.Toronto));
+        Assert.Equal("08:05", TimesheetUi.ActivityTime(point, FixedTimeProvider.Toronto));
+    }
 }
