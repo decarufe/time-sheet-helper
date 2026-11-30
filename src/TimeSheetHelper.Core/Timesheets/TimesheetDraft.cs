@@ -53,6 +53,21 @@ public sealed class SlotOverride
 }
 
 /// <summary>
+/// What the user said they were working on over a period, typed when the app could not tell which activity mattered
+/// ("Sur quoi travaillez-vous ?"). Becomes the comment of the slots it covers unless they already have one.
+/// </summary>
+public sealed class WorkNote
+{
+    public const int TextMaxLength = 500;
+
+    public int Id { get; set; }
+    public DateTime StartUtc { get; set; }
+    public DateTime EndUtc { get; set; }
+    public required string Text { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>
 /// How many times the user confirmed or assigned slots of an activity group (group key) to a task.
 /// Weighs the engine's prediction for that group's activities towards the task chosen most often.
 /// </summary>

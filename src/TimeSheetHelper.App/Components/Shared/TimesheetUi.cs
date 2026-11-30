@@ -1,6 +1,7 @@
 using System.Globalization;
 using TimeSheetHelper.Core.Activities;
 using TimeSheetHelper.Core.Forecast;
+using TimeSheetHelper.Core.Timesheets;
 using TimeSheetHelper.Engine;
 using TimeSheetHelper.Engine.Allocation;
 using TimeSheetHelper.Engine.Grouping;
@@ -301,6 +302,27 @@ public static class TimesheetUi
         candidate.TaskId is { } id ? TaskLabel(tasks.GetValueOrDefault(id), id)
         : candidate.GroupKey is { } key ? GroupLabel(key)
         : "?";
+
+    /// <summary>Heading of what was used during a meeting (<see cref="SlotAssignment.Consulted"/>, never sent to Forecast).</summary>
+    public const string ConsultedLabel = "Consulté pendant la réunion";
+
+    /// <summary>The work notes overlapping at least one of the slots, in start order.</summary>
+    public static IReadOnlyList<WorkNote> SelectionNotes(IEnumerable<SlotAssignment> slots, IReadOnlyList<WorkNote> notes)
+    {
+        var list = slots.ToList();
+        return notes
+            .Where(n => list.Any(s => WorkNotes.Covering([n], s.SlotStartUtc, s.SlotEndUtc).Any()))
+            .OrderBy(n => n.StartUtc)
+            .ThenBy(n => n.Id)
+            .ToList();
+    }
+
+    /// <summary>Local period of a work note, "HH:mm–HH:mm".</summary>
+    public static string NoteTime(WorkNote note, TimeZoneInfo timeZone) =>
+        $"{Local(note.StartUtc, timeZone):HH:mm}–{Local(note.EndUtc, timeZone):HH:mm}";
+
+    private static DateTime Local(DateTime utc, TimeZoneInfo timeZone) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), timeZone);
 
     /// <summary>Local time of an activity, "HH:mm" or "HH:mm–HH:mm" when it has an end.</summary>
     public static string ActivityTime(ActivityEvent activity, TimeZoneInfo timeZone)

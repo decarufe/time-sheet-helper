@@ -34,7 +34,14 @@ public sealed record SlotCandidate(int? TaskId, string? GroupKey, double Weight,
 /// <param name="Alternatives">Other candidates, best first.</param>
 /// <param name="Evidence">Ids of the activities that weighed in the slot.</param>
 /// <param name="ActiveTime">Time covered by active work or meetings in the slot.</param>
-/// <param name="Notes">Comment the user gave when assigning the slot, or else the title of the calendar meeting behind it.</param>
+/// <param name="Notes">
+/// Comment sent with the slot: the one the user gave when assigning it, else the title of the meeting behind it, else
+/// the work note covering it (see <see cref="Core.Timesheets.WorkNote"/>).
+/// </param>
+/// <param name="Consulted">
+/// What was used during the meeting of the slot (e.g. "Code : contoso/api · msedge : Pull request 12"), for the user only:
+/// never sent to Forecast. Null when no meeting covers the slot or nothing else was used.
+/// </param>
 public sealed record SlotAssignment(
     DateTime SlotStartUtc,
     SlotKind Kind,
@@ -44,7 +51,8 @@ public sealed record SlotAssignment(
     IReadOnlyList<SlotCandidate> Alternatives,
     IReadOnlyList<long> Evidence,
     TimeSpan ActiveTime,
-    string? Notes = null)
+    string? Notes = null,
+    string? Consulted = null)
 {
     public DateTime SlotEndUtc => SlotStartUtc + EngineOptions.SlotLength;
     public bool IsWork => Kind is SlotKind.Activity or SlotKind.Meeting or SlotKind.Override;

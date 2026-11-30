@@ -43,7 +43,7 @@ public sealed class WeekProposalBuilder(
 
         var slotsByDay = new Dictionary<DateOnly, IReadOnlyList<SlotAssignment>>();
         foreach (var day in days)
-            slotsByDay[day] = allocator.AllocateDay(day, resolved, data.Overrides, data.IgnoredTaskIds, data.RemovedSlots);
+            slotsByDay[day] = WorkNotes.Apply(allocator.AllocateDay(day, resolved, data.Overrides, data.IgnoredTaskIds, data.RemovedSlots), data.Notes);
 
         var dayProposals = days.Select(d => SummarizeDay(d, slotsByDay[d])).ToList();
 
@@ -89,11 +89,11 @@ public sealed class WeekProposalBuilder(
         var (start, end) = allocator.DayBounds(day);
         var data = await LoadAsync(new Interval(start, end), cancellationToken);
         var resolved = Resolve(data);
-        var slots = allocator.AllocateDay(day, resolved, data.Overrides, data.IgnoredTaskIds, data.RemovedSlots);
+        var slots = WorkNotes.Apply(allocator.AllocateDay(day, resolved, data.Overrides, data.IgnoredTaskIds, data.RemovedSlots), data.Notes);
 
         var cited = slots.SelectMany(s => s.Evidence).ToHashSet();
         var activities = data.Activities.Where(a => cited.Contains(a.Id)).ToDictionary(a => a.Id);
-        return new DayTimeline(day, slots, activities, data.Tasks.ToDictionary(t => t.Id));
+        return new DayTimeline(day, slots, activities, data.Tasks.ToDictionary(t => t.Id), data.Notes);
     }
 
     /// <summary>
@@ -219,8 +219,12 @@ public sealed class WeekProposalBuilder(
             .FirstOrDefaultAsync(cancellationToken);
 
         var feedback = await PredictionFeedback.LoadAsync(db, cancellationToken);
+        var notes = await db.WorkNotes.AsNoTracking()
+            .Where(n => n.StartUtc < range.End && n.EndUtc > range.Start)
+            .OrderBy(n => n.StartUtc)
+            .ToListAsync(cancellationToken);
 
-        return new WeekData(activities, rules, tasks, overrides, submitted, removed, feedback);
+        return new WeekData(activities, rules, tasks, overrides, submitted, removed, feedback, notes);
     }
 
     private sealed record WeekData(
@@ -230,7 +234,8 @@ public sealed class WeekProposalBuilder(
         IReadOnlyList<SlotOverride> Overrides,
         DateTime? SubmittedUtc,
         IReadOnlySet<DateTime> RemovedSlots,
-        IReadOnlyDictionary<string, IReadOnlyDictionary<int, int>> Feedback)
+        IReadOnlyDictionary<string, IReadOnlyDictionary<int, int>> Feedback,
+        IReadOnlyList<WorkNote> Notes)
     {
         public IReadOnlySet<int> IgnoredTaskIds { get; } = Tasks.Where(t => t.IsIgnored).Select(t => t.Id).ToHashSet();
     }

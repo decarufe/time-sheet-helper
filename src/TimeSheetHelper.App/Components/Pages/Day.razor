@@ -845,6 +845,8 @@
         else if (label.Length > 0)
             parts.Add(label);
         parts.AddRange(titles);
+        if (row.Slot.Consulted is { Length: > 0 } consulted)
+            parts.Add($"{TimesheetUi.ConsultedLabel} : {consulted}");
         return string.Join("\n", parts);
     }
 

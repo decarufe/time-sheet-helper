@@ -20,6 +20,9 @@ public readonly record struct ActivitySource(string Id) : IComparable<ActivitySo
     public static readonly ActivitySource Email = new("Email");
     public static readonly ActivitySource Teams = new("Teams");
 
+    /// <summary>A Teams call or meeting in progress, seen from its window on this computer (focused or not).</summary>
+    public static readonly ActivitySource TeamsCall = new("TeamsCall");
+
     public override string ToString() => Id ?? "";
 
     public int CompareTo(ActivitySource other) => string.CompareOrdinal(Id, other.Id);

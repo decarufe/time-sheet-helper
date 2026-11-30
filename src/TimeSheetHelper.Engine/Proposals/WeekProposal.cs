@@ -60,12 +60,16 @@ public sealed record WeekProposal(
     public decimal UnclassifiedHours => Days.Sum(d => d.UnclassifiedHours);
 }
 
-/// <summary>Slots of one local day plus the activities they cite as evidence.</summary>
+/// <summary>Slots of one local day plus the activities they cite as evidence and the work notes of the day.</summary>
 public sealed record DayTimeline(
     DateOnly Date,
     IReadOnlyList<SlotAssignment> Slots,
     IReadOnlyDictionary<long, ActivityEvent> Activities,
-    IReadOnlyDictionary<int, ForecastTask> Tasks);
+    IReadOnlyDictionary<int, ForecastTask> Tasks,
+    IReadOnlyList<WorkNote>? Notes = null)
+{
+    public IReadOnlyList<WorkNote> WorkNotes => Notes ?? [];
+}
 
 /// <summary>Outcome of writing a proposal to the week's draft.</summary>
 /// <param name="AlreadySubmitted">True when the draft was submitted: it was left untouched.</param>

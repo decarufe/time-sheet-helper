@@ -74,7 +74,7 @@ public sealed class BundledPluginsTests : IDisposable
         var emitted = host.Plugins.SelectMany(p => p.Descriptor.Emits).ToList();
 
         Assert.Equal(
-            ["AzureDevOps", "Calendar", "ClaudeCode", "Copilot", "Email", "Focus", "GitHub", "Idle", "LocalGit", "Locked", "Teams", "VsCode"],
+            ["AzureDevOps", "Calendar", "ClaudeCode", "Copilot", "Email", "Focus", "GitHub", "Idle", "LocalGit", "Locked", "Teams", "TeamsCall", "VsCode"],
             emitted.Select(e => e.Source.Id).Order(StringComparer.Ordinal));
         Assert.All(emitted, e => Assert.Equal(SourceCatalog.Default.Get(e.Source), e.Traits));
         await host.StopAsync(default);

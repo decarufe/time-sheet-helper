@@ -17,6 +17,7 @@ public sealed class TimeSheetDbContext(DbContextOptions<TimeSheetDbContext> opti
     public DbSet<SlotOverride> SlotOverrides => Set<SlotOverride>();
     public DbSet<WeekTaskChoice> WeekTaskChoices => Set<WeekTaskChoice>();
     public DbSet<RemovedSlot> RemovedSlots => Set<RemovedSlot>();
+    public DbSet<WorkNote> WorkNotes => Set<WorkNote>();
     public DbSet<AssignmentFeedback> AssignmentFeedback => Set<AssignmentFeedback>();
     public DbSet<ClassificationCacheEntry> ClassificationCache => Set<ClassificationCacheEntry>();
     public DbSet<InstalledPlugin> InstalledPlugins => Set<InstalledPlugin>();
@@ -82,6 +83,10 @@ public sealed class TimeSheetDbContext(DbContextOptions<TimeSheetDbContext> opti
 
         modelBuilder.Entity<SlotOverride>().HasIndex(s => s.SlotStartUtc).IsUnique();
         modelBuilder.Entity<RemovedSlot>().HasIndex(s => s.SlotStartUtc).IsUnique();
+
+        var note = modelBuilder.Entity<WorkNote>();
+        note.HasIndex(n => n.StartUtc);
+        note.Property(n => n.Text).HasMaxLength(WorkNote.TextMaxLength);
 
         var feedback = modelBuilder.Entity<AssignmentFeedback>();
         feedback.HasIndex(f => new { f.GroupKey, f.ForecastTaskId }).IsUnique();
