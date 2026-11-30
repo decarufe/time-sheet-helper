@@ -3,6 +3,17 @@ const THEME_KEY = "tsh.theme";
 const PANEL_KEY = "tsh.panel";
 
 let listener = null;
+let headObserver = null;
+
+// Publishes the height of the sticky shell header as --week-head-h, so sticky page content (the day detail panel) sits right under it.
+function observeHeader() {
+  const head = document.querySelector(".week-head");
+  if (!head || typeof ResizeObserver !== "function") return;
+  headObserver = new ResizeObserver(() => {
+    document.documentElement.style.setProperty("--week-head-h", `${Math.ceil(head.getBoundingClientRect().height)}px`);
+  });
+  headObserver.observe(head);
+}
 
 function read(key) {
   try {
@@ -74,6 +85,7 @@ export function init(dotNetRef) {
     });
   };
   document.addEventListener("keydown", listener);
+  observeHeader();
 }
 
 export function getPrefs() {
@@ -147,5 +159,7 @@ export function setDrawerOpen(open) {
 export function dispose() {
   if (listener) document.removeEventListener("keydown", listener);
   listener = null;
+  headObserver?.disconnect();
+  headObserver = null;
   releaseTrap();
 }

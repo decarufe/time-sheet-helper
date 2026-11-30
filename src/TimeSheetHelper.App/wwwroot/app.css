@@ -412,3 +412,9 @@ kbd {
   color: var(--warn-text);
   background: var(--warn-bg);
 }
+
+/* Day view: the list and its detail panel need more room than the other pages (1120px); the header follows to stay aligned. */
+.app-main main.page:has(.day-body),
+.app-main:has(.day-body) .week-head-in {
+  max-width: 1680px;
+}

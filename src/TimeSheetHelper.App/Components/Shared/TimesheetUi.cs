@@ -282,4 +282,48 @@ public static class TimesheetUi
     public static ISourceCatalog Sources { get; set; } = SourceCatalog.Default;
 
     public static string SourceLabel(ActivitySource source) => Sources.Get(source).DisplayName;
+
+    /// <summary>Text of a slot in the day list and its detail panel: its task, "Non classé" (with its group), "Pas du travail"...</summary>
+    public static string SlotLabel(SlotAssignment slot, IReadOnlyDictionary<int, ForecastTask> tasks) => slot switch
+    {
+        { Kind: SlotKind.ExcludedByOverride } => "Pas du travail",
+        { Kind: SlotKind.Removed } => "",
+        { Kind: SlotKind.Ignored } => "Ignoré",
+        { IsWork: true, TaskId: { } id } => TaskLabel(tasks.GetValueOrDefault(id), id),
+        { IsWork: true, GroupKey: { } key } => $"Non classé · {GroupLabel(key)}",
+        { IsWork: true } => "Non classé",
+        { Kind: SlotKind.Empty, Evidence.Count: > 0 } => "Activité trop brève (non comptée)",
+        _ => "",
+    };
+
+    /// <summary>Name of a candidate of a slot: its task, else its group.</summary>
+    public static string CandidateLabel(SlotCandidate candidate, IReadOnlyDictionary<int, ForecastTask> tasks) =>
+        candidate.TaskId is { } id ? TaskLabel(tasks.GetValueOrDefault(id), id)
+        : candidate.GroupKey is { } key ? GroupLabel(key)
+        : "?";
+
+    /// <summary>Local time of an activity, "HH:mm" or "HH:mm–HH:mm" when it has an end.</summary>
+    public static string ActivityTime(ActivityEvent activity, TimeZoneInfo timeZone)
+    {
+        var start = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(activity.StartUtc, DateTimeKind.Utc), timeZone);
+        if (activity.EndUtc is not { } endUtc)
+            return start.ToString("HH:mm", CultureInfo.InvariantCulture);
+        var end = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(endUtc, DateTimeKind.Utc), timeZone);
+        return $"{start.ToString("HH:mm", CultureInfo.InvariantCulture)}–{end.ToString("HH:mm", CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>The activities that weighed in a slot, by start time; ids no longer loaded are skipped.</summary>
+    public static IReadOnlyList<ActivityEvent> Evidence(SlotAssignment slot, IReadOnlyDictionary<long, ActivityEvent> activities) =>
+        SelectionActivities([slot], activities);
+
+    /// <summary>The activities of several slots merged into one list: each activity once (it may span many slots), by start time.</summary>
+    public static IReadOnlyList<ActivityEvent> SelectionActivities(IEnumerable<SlotAssignment> slots, IReadOnlyDictionary<long, ActivityEvent> activities) =>
+        slots
+            .SelectMany(s => s.Evidence)
+            .Distinct()
+            .Select(id => activities.GetValueOrDefault(id))
+            .OfType<ActivityEvent>()
+            .OrderBy(a => a.StartUtc)
+            .ThenBy(a => a.Id)
+            .ToList();
 }

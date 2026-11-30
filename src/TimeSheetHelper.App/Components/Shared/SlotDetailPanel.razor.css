@@ -1,0 +1,267 @@
+/* The tokens (--mid-bg, --low-bg, --stripe, --task-l...) are inherited from the day page (.day). */
+.detail-panel {
+    /* Sticks under the shell header (its height is published by shell.js) while the list scrolls. */
+    --dp-top: calc(var(--week-head-h, 140px) + 12px);
+    position: sticky;
+    top: var(--dp-top);
+    max-height: calc(100vh - var(--dp-top) - 12px);
+    max-height: calc(100dvh - var(--dp-top) - 12px);
+    overflow-y: auto;
+    box-sizing: border-box;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    background: var(--bg);
+    font-size: 0.85rem;
+}
+
+/* Room for the fixed action bar shown with a selection. */
+.day.has-selection .detail-panel {
+    max-height: calc(100vh - var(--dp-top) - 84px);
+    max-height: calc(100dvh - var(--dp-top) - 84px);
+}
+
+.detail-panel h2 {
+    font-size: 1rem;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.detail-panel h3 {
+    font-size: 0.85rem;
+    margin: 14px 0 6px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.dp-head p {
+    margin: 2px 0 0;
+}
+
+.muted {
+    color: var(--muted);
+}
+
+/* One slot */
+.dp-slot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 0.95rem;
+}
+
+.dp-label {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.dp-note {
+    margin: 4px 0 0 20px;
+    color: var(--muted);
+}
+
+.swatch {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    box-sizing: border-box;
+    border: 1px dashed var(--border);
+}
+
+.classified .swatch {
+    border: none;
+    background: hsl(var(--task-h) 65% var(--task-l));
+}
+
+.classified-none .swatch {
+    border: 1px solid var(--stripe);
+    background: repeating-linear-gradient(45deg, var(--stripe) 0 3px, transparent 3px 6px);
+}
+
+.excluded .swatch {
+    border: 1px solid var(--border);
+    background: repeating-linear-gradient(-45deg, var(--border) 0 1px, transparent 1px 4px);
+}
+
+.classified-none .dp-label,
+.excluded .dp-label,
+.empty .dp-label {
+    color: var(--muted);
+    font-style: italic;
+}
+
+.kind-badge {
+    flex: none;
+    font-size: 0.72rem;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0 7px;
+}
+
+.conf {
+    flex: none;
+    min-width: 3.6em;
+    text-align: right;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    border-radius: 8px;
+    padding: 0 4px;
+    box-sizing: border-box;
+}
+
+.conf.conf-mid {
+    background: var(--mid-bg);
+}
+
+.conf.conf-low {
+    background: var(--low-bg);
+    color: var(--low-fg);
+    font-weight: 600;
+}
+
+/* Several slots */
+.dp-slots {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 3px;
+}
+
+.dp-slots li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dp-slots .dp-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dp-time {
+    flex: none;
+    width: 3.2em;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
+.unclear {
+    flex: none;
+    font-size: 0.72rem;
+    color: var(--low-fg);
+    border: 1px solid currentColor;
+    border-radius: 10px;
+    padding: 0 6px;
+}
+
+/* Candidates */
+.candidates {
+    margin-top: 12px;
+}
+
+.candidates p {
+    margin: 0 0 4px;
+    color: var(--muted);
+}
+
+.candidates ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 4px;
+}
+
+.candidates li {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    align-items: center;
+    gap: 8px;
+    border-left: 3px solid hsl(var(--task-h) 60% 50%);
+    padding-left: 8px;
+}
+
+.cand-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.cand-assign {
+    padding: 2px 10px;
+}
+
+.cand-assign:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.alternatives {
+    margin: 10px 0 0;
+    color: var(--muted);
+}
+
+/* Activities: time and source on one line, the content below (the panel is narrow). */
+.ev-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+}
+
+.ev-list li {
+    display: grid;
+    grid-template-columns: 7.5em minmax(0, 1fr);
+    column-gap: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px dotted var(--border);
+}
+
+.ev-list li:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+
+.ev-time {
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
+.ev-source {
+    color: var(--muted);
+}
+
+.ev-body {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.ev-app {
+    font-weight: 600;
+}
+
+.ev-repo {
+    color: var(--muted);
+}
+
+/* One column: the panel goes under the list and scrolls with the page. */
+@media (max-width: 1280px) {
+    .detail-panel,
+    .day.has-selection .detail-panel {
+        position: static;
+        max-height: none;
+        overflow: visible;
+    }
+}

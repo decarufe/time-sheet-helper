@@ -10,12 +10,23 @@
     --selected-bg: rgba(9, 105, 218, 0.12);
     --stripe: rgba(101, 109, 118, 0.35);
     --task-l: 48%;
-    max-width: 1000px;
 }
 
 .day.has-selection {
     /* Room for the sticky action bar. */
     padding-bottom: 72px;
+}
+
+/* Two columns: the day on the left, the detail of the selection on the right (always shown). */
+.day-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 440px);
+    gap: 16px;
+    align-items: start;
+}
+
+.day-main {
+    min-width: 0;
 }
 
 :root[data-theme="dark"] .day {
@@ -316,11 +327,6 @@ a.button:hover {
     outline-offset: -2px;
 }
 
-.slot-main:disabled {
-    opacity: 1;
-    cursor: default;
-}
-
 .slot.selected .slot-main {
     background: var(--selected-bg);
     box-shadow: inset 3px 0 0 var(--accent);
@@ -441,26 +447,16 @@ a.button:hover {
     font-weight: 600;
 }
 
-.expand {
+.ev-count {
     flex: none;
     width: 3.6em;
-    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     border-left: 1px dotted var(--border);
-    border-radius: 0;
-    background: transparent;
     color: var(--muted);
     font-size: 0.8rem;
-    padding: 0 8px;
-}
-
-.expand:hover {
-    color: var(--fg);
-    background: var(--row-alt);
-}
-
-.expand:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    font-variant-numeric: tabular-nums;
 }
 
 .remove {
@@ -506,76 +502,6 @@ a.button:hover {
 
 .action-bar .confirm {
     color: var(--ok-text);
-}
-
-.evidence {
-    background: var(--row-alt);
-    padding: 6px 12px 8px calc(3.2em + 76px);
-    font-size: 0.82rem;
-}
-
-.evidence ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 4px;
-}
-
-.evidence li {
-    display: grid;
-    grid-template-columns: 7.5em 9em 1fr;
-    gap: 8px;
-}
-
-.alternatives {
-    margin: 0 0 6px;
-    color: var(--muted);
-}
-
-.candidates {
-    margin: 0 0 8px;
-}
-
-.candidates p {
-    margin: 0 0 4px;
-    color: var(--muted);
-}
-
-.evidence .candidates li {
-    grid-template-columns: 1fr auto auto;
-    align-items: center;
-    border-left: 3px solid hsl(var(--task-h) 60% 50%);
-    padding-left: 8px;
-}
-
-.cand-assign {
-    padding: 2px 10px;
-}
-
-.ev-time {
-    font-variant-numeric: tabular-nums;
-    color: var(--muted);
-}
-
-.ev-source {
-    color: var(--muted);
-}
-
-.ev-body {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 8px;
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.ev-app {
-    font-weight: 600;
-}
-
-.ev-repo {
-    color: var(--muted);
 }
 
 /* Action bar */
@@ -630,6 +556,12 @@ a.button:hover {
     font-size: 0.8rem;
 }
 
+@media (max-width: 1280px) {
+    .day-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 @media (max-width: 640px) {
     .band {
         width: 28px;
@@ -637,15 +569,6 @@ a.button:hover {
 
     .kind-badge {
         display: none;
-    }
-
-    .evidence {
-        padding-left: 12px;
-    }
-
-    .evidence li {
-        grid-template-columns: 1fr;
-        gap: 0;
     }
 
     .action-bar {
