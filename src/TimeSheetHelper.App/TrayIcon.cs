@@ -2,12 +2,25 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using TimeSheetHelper.App.About;
 using TimeSheetHelper.App.Plugins;
+using TimeSheetHelper.App.Services;
 using TimeSheetHelper.App.Updates;
+using TimeSheetHelper.Engine.Allocation;
 
 namespace TimeSheetHelper.App;
 
-/// <summary>Notification-area icon: open the UI, pause tracking, update, about, quit, weekly reminder. Runs its own STA message loop.</summary>
-public sealed class TrayIcon(PluginHost plugins, UpdateService updates, AboutService about, IHostApplicationLifetime lifetime, IConfiguration configuration) : IHostedService
+/// <summary>
+/// Notification-area icon: open the UI, pause tracking, update, about, quit, weekly reminder, and the
+/// "Sur quoi travaillez-vous ?" question. Runs its own STA message loop.
+/// </summary>
+public sealed class TrayIcon(
+    PluginHost plugins,
+    UpdateService updates,
+    AboutService about,
+    WorkPromptService workPrompts,
+    SlotAllocator allocator,
+    IHostApplicationLifetime lifetime,
+    IConfiguration configuration,
+    ILogger<TrayIcon> logger) : IHostedService
 {
     private const string BaseTooltip = "Time Sheet Helper";
     private const string CheckLabel = "Rechercher une mise à jour";
@@ -154,8 +167,43 @@ public sealed class TrayIcon(PluginHost plugins, UpdateService updates, AboutSer
         };
         reminderTimer.Start();
 
+        // "Sur quoi travaillez-vous ?": the service decides on a thread-pool thread, the window lives on this STA thread.
+        WorkPromptForm? promptForm = null;
+        void ShowPrompt(WorkPrompt prompt)
+        {
+            if (promptForm is { IsDisposed: false })
+                return;
+            promptForm = new WorkPromptForm(prompt, allocator.TimeZone, appIcon);
+            promptForm.Saved += text => _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await workPrompts.AnswerAsync(prompt, text);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Failed to save the work note");
+                    if (sync.IsHandleCreated && !sync.IsDisposed)
+                        sync.BeginInvoke(() => icon.ShowBalloonTip(10_000, BaseTooltip, $"{WorkPromptText.SaveFailed} : {ex.Message}", ToolTipIcon.Warning));
+                }
+            });
+            promptForm.Snoozed += () => workPrompts.Snooze(prompt);
+            promptForm.SkippedToday += () => workPrompts.SkipToday(prompt);
+            promptForm.FormClosed += (_, _) => promptForm = null;
+            promptForm.Show();
+        }
+
+        void OnPromptRaised(WorkPrompt prompt)
+        {
+            if (sync.IsHandleCreated && !sync.IsDisposed)
+                sync.BeginInvoke(() => ShowPrompt(prompt));
+        }
+
+        workPrompts.PromptRaised += OnPromptRaised;
+
         _context = new ApplicationContext();
         Application.Run(_context);
+        workPrompts.PromptRaised -= OnPromptRaised;
         updates.Changed -= OnUpdateChanged;
         icon.Visible = false;
     }

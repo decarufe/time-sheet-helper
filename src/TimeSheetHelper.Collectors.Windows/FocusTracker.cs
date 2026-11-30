@@ -24,6 +24,9 @@ public sealed class FocusTracker(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
     private SegmentAggregator? _aggregator;
+    private CallSegmentTracker? _calls;
+    private Dictionary<uint, string> _teamsProcesses = [];
+    private DateTime _teamsProcessesRefreshedUtc = DateTime.MinValue;
     private DateTime? _lockedSinceUtc;
     private (IntPtr Hwnd, string Title, FocusSnapshot Snapshot)? _lastResolved;
 
@@ -31,6 +34,11 @@ public sealed class FocusTracker(
 
     public FocusSnapshot? Current => _aggregator?.Current;
     public DateTime? CurrentSinceUtc => _aggregator?.Current is null ? null : _aggregator.CurrentStartUtc;
+
+    /// <summary>Title of the Teams call or meeting in progress, null when there is none.</summary>
+    public string? CurrentCall => _calls?.CurrentTitle;
+
+    public DateTime? CurrentCallSinceUtc => _calls?.CurrentSinceUtc;
 
     public void SetPaused(bool paused)
     {
@@ -42,6 +50,7 @@ public sealed class FocusTracker(
     {
         var opts = options.CurrentValue;
         _aggregator = new SegmentAggregator(opts.MinSegmentDuration, opts.MergeGap);
+        _calls = new CallSegmentTracker(opts.MinSegmentDuration, opts.MergeGap);
 
         using var hookThread = new WinEventHookThread(() => _signals.Writer.TryWrite(true));
         SystemEvents.SessionSwitch += OnSessionSwitch;
@@ -56,10 +65,12 @@ public sealed class FocusTracker(
                 var now = time.GetUtcNow().UtcDateTime;
                 var (snapshot, at) = await CaptureAsync(now);
                 await WriteAsync(_aggregator.Observe(snapshot, at), stoppingToken);
+                await WriteAsync(_calls.Observe(DetectCall(now), now), stoppingToken);
 
                 if (now - lastCheckpoint >= options.CurrentValue.CheckpointInterval)
                 {
                     await WriteAsync(_aggregator.Checkpoint(now), stoppingToken);
+                    await WriteAsync(_calls.Checkpoint(now), stoppingToken);
                     lastCheckpoint = now;
                 }
             }
@@ -71,6 +82,7 @@ public sealed class FocusTracker(
         {
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             await WriteAsync(_aggregator.Flush(time.GetUtcNow().UtcDateTime), CancellationToken.None);
+            await WriteAsync(_calls.Flush(time.GetUtcNow().UtcDateTime), CancellationToken.None);
         }
     }
 
@@ -111,6 +123,43 @@ public sealed class FocusTracker(
         var snapshot = await BuildSnapshotAsync(hwnd, title);
         _lastResolved = (hwnd, title, snapshot);
         return (snapshot, nowUtc);
+    }
+
+    /// <summary>Title of the Teams call in progress (its window may be in the background), null when none or paused.</summary>
+    private string? DetectCall(DateTime nowUtc)
+    {
+        var opts = options.CurrentValue;
+        if (IsPaused || opts.IgnoreTeamsCalls)
+            return null;
+
+        try
+        {
+            // Listing the processes is the costly part: refresh the Teams process ids every 30 seconds only.
+            if (nowUtc - _teamsProcessesRefreshedUtc >= TimeSpan.FromSeconds(30))
+            {
+                _teamsProcesses = [];
+                foreach (var name in opts.TeamsProcesses)
+                {
+                    foreach (var process in Process.GetProcessesByName(name))
+                    {
+                        using (process)
+                            _teamsProcesses[(uint)process.Id] = name;
+                    }
+                }
+                _teamsProcessesRefreshedUtc = nowUtc;
+            }
+
+            var windows = NativeMethods.GetTopLevelWindows(_teamsProcesses.Keys.ToHashSet())
+                .Select(w => new WindowInfo(_teamsProcesses[w.ProcessId], w.Title, w.Visible))
+                .ToList();
+            var title = TeamsCallDetector.FindCallTitle(windows, opts);
+            return title is null ? null : TeamsCallDetector.Redact(title, windows, opts);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            logger.LogDebug(ex, "Teams call detection failed");
+            return null;
+        }
     }
 
     private async Task<FocusSnapshot> BuildSnapshotAsync(IntPtr hwnd, string title)

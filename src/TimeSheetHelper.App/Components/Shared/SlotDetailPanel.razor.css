@@ -63,6 +63,33 @@
     color: var(--muted);
 }
 
+.dp-consulted {
+    margin: 4px 0 0 20px;
+    overflow-wrap: anywhere;
+}
+
+/* Several slots: what was used during their meetings, and the work notes of the selection (also for one slot). */
+.dp-consulted-list,
+.dp-notes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+}
+
+.dp-consulted-list li,
+.dp-notes li {
+    display: flex;
+    gap: 8px;
+    overflow-wrap: anywhere;
+}
+
+.dp-notes .dp-time {
+    width: auto;
+}
+
 .swatch {
     flex: none;
     width: 12px;
@@ -126,11 +153,13 @@
 }
 
 /* Several slots */
+/* minmax(0, 1fr): a long label is cut with an ellipsis instead of widening the row past the panel. */
 .dp-slots {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 3px;
 }
 

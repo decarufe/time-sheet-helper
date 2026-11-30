@@ -32,6 +32,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<WeekProposalBuilder>();
         services.AddSingleton<WeekService>();
         services.AddSingleton<GroupAssignmentService>();
+        services.AddSingleton<WorkNoteStore>();
         return services;
     }
 }

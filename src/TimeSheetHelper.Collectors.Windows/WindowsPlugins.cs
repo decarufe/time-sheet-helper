@@ -19,7 +19,7 @@ public sealed class FocusTrackerPlugin : ISourcePlugin
     {
         Id = PluginId,
         DisplayName = "Fenêtre active (Windows)",
-        Description = "Enregistre la fenêtre au premier plan, le fichier affiché, et les périodes d'inactivité ou de session verrouillée.",
+        Description = "Enregistre la fenêtre au premier plan, le fichier affiché, les appels et réunions Teams en cours (même en arrière-plan), et les périodes d'inactivité ou de session verrouillée.",
         Mode = SourceExecutionMode.Continuous,
         Platform = "windows",
         Emits =
@@ -27,12 +27,15 @@ public sealed class FocusTrackerPlugin : ISourcePlugin
             new(ActivitySource.Focus, new("Fenêtre active", SourceBehavior.Presence, DefaultWeight: 1.0)),
             new(ActivitySource.Idle, new("Inactif", SourceBehavior.NonWork)),
             new(ActivitySource.Locked, new("Verrouillé", SourceBehavior.NonWork)),
+            new(ActivitySource.TeamsCall, SourceCatalog.TeamsCallTraits),
         ],
         Config =
         [
             new("IdleThreshold", "Délai d'inactivité", ConfigFieldType.Text, Help: "Au-delà (hh:mm:ss), l'absence de saisie est comptée comme inactivité.", Placeholder: "00:05:00"),
             new("ExcludedProcesses", "Processus exclus", ConfigFieldType.TextList, Help: "Un par ligne. Leur titre et leurs fichiers ne sont jamais enregistrés (ex. KeePass)."),
             new("ExcludedTitleKeywords", "Mots-clés de titre exclus", ConfigFieldType.TextList, Help: "Un par ligne. Un titre qui en contient un est masqué (ex. InPrivate)."),
+            new("IgnoreTeamsCalls", "Ignorer les appels Teams", ConfigFieldType.Boolean, Help: "Par défaut, un appel ou une réunion Teams en cours compte comme réunion et l'emporte sur les autres fenêtres utilisées pendant ce temps, même si sa fenêtre est en arrière-plan."),
+            new("TeamsCallExcludedTitlePatterns", "Fenêtres Teams qui ne sont pas des appels", ConfigFieldType.TextList, Help: "Une expression régulière par ligne, appliquée au titre sans « | Microsoft Teams » (ex. une conversation détachée), en plus des exclusions par défaut."),
         ],
         LegacyConfigSection = FocusTrackerOptions.SectionName,
     };
@@ -72,6 +75,9 @@ public sealed class FocusTrackerPlugin : ISourcePlugin
                     details.Add(new("Fichier / dossier", where));
                 if (tracker.CurrentSinceUtc is { } since)
                     details.Add(new("Depuis", since.ToLocalTime().ToString("HH:mm:ss")));
+                details.Add(new("Appel Teams", tracker.CurrentCall is { } call
+                    ? $"{call} (depuis {tracker.CurrentCallSinceUtc?.ToLocalTime():HH:mm})"
+                    : "Aucun appel en cours"));
             }
             else
             {

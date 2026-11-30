@@ -20,7 +20,7 @@ public enum SourceBehavior
 
 /// <param name="DisplayName">Label shown in the UI.</param>
 /// <param name="Behavior">How the engine treats the activities.</param>
-/// <param name="IsEditing">Active editing time: a meeting stops overriding focus when there is enough of it in a slot.</param>
+/// <param name="IsEditing">Active editing time: a meeting stops overriding focus when there is enough of it in a slot (only when <c>Engine:MeetingYieldsToEditingAbove</c> is set).</param>
 /// <param name="DefaultWeight">Weight per second of overlap for <see cref="SourceBehavior.Presence"/> sources (1 when null).</param>
 /// <param name="DefaultEvidenceWindow">Implicit duration before a point event (the engine default when null).</param>
 public sealed record SourceTraits(
@@ -47,6 +47,9 @@ public sealed class SourceCatalog : ISourceCatalog
     private readonly ConcurrentDictionary<ActivitySource, SourceTraits> _traits = new();
 
     /// <summary>Shared read-only instance with the built-in sources; never register into it.</summary>
+    /// <summary>A Teams call in progress is a meeting: it wins over the windows used during it. Declared before <see cref="Default"/>, which uses it.</summary>
+    public static readonly SourceTraits TeamsCallTraits = new("Appel Teams", SourceBehavior.Meeting);
+
     public static SourceCatalog Default { get; } = CreateDefault();
 
     public static SourceCatalog CreateDefault()
@@ -64,6 +67,7 @@ public sealed class SourceCatalog : ISourceCatalog
         catalog.Register(ActivitySource.Calendar, new("Calendrier", SourceBehavior.Meeting));
         catalog.Register(ActivitySource.Email, new("Courriel"));
         catalog.Register(ActivitySource.Teams, new("Teams"));
+        catalog.Register(ActivitySource.TeamsCall, TeamsCallTraits);
         return catalog;
     }
 

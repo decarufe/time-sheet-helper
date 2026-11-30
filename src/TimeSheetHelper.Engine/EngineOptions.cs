@@ -23,10 +23,20 @@ public sealed class EngineOptions
     public double MeetingWeight { get; set; } = 10;
 
     /// <summary>
-    /// When a slot contains more active VS Code editing than this, the meeting stops overriding focus
-    /// (the user was obviously coding during the meeting) and counts as ordinary activity.
+    /// When set and a slot contains more active editing (VS Code) than this, the meeting stops overriding focus and
+    /// counts as ordinary activity. Null by default: a meeting in progress always wins, and what was used during it is
+    /// summarised in <see cref="Allocation.SlotAssignment.Consulted"/>.
     /// </summary>
-    public TimeSpan MeetingYieldsToEditingAbove { get; set; } = TimeSpan.FromMinutes(8);
+    public TimeSpan? MeetingYieldsToEditingAbove { get; set; }
+
+    /// <summary>Processes of the meeting application itself, left out of what was consulted during a meeting.</summary>
+    public List<string> MeetingAppProcesses { get; set; } = ["ms-teams", "Teams"];
+
+    /// <summary>Activities shorter than this during a meeting are not worth listing in what was consulted.</summary>
+    public TimeSpan MinConsultedDuration { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>Number of activities listed in what was consulted during a meeting.</summary>
+    public int MaxConsultedItems { get; set; } = 3;
 
     /// <summary>Calendar events longer than this (all-day events, out-of-office blocks) are ignored.</summary>
     public TimeSpan MaxMeetingDuration { get; set; } = TimeSpan.FromHours(10);

@@ -465,6 +465,33 @@ namespace TimeSheetHelper.Storage.Migrations
                     b.ToTable("WeekTaskChoices");
                 });
 
+            modelBuilder.Entity("TimeSheetHelper.Core.Timesheets.WorkNote", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EndUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("StartUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StartUtc");
+
+                    b.ToTable("WorkNotes");
+                });
+
             modelBuilder.Entity("TimeSheetHelper.Core.Rules.Rule", b =>
                 {
                     b.HasOne("TimeSheetHelper.Core.Forecast.ForecastTask", null)

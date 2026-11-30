@@ -36,6 +36,10 @@
         {
             <p class="dp-note">« @slot.Notes »</p>
         }
+        @if (slot.Consulted is { Length: > 0 } consulted)
+        {
+            <p class="dp-consulted" title="Pour vous seulement : n'est pas envoyé à Forecast"><span class="muted">@TimesheetUi.ConsultedLabel :</span> @consulted</p>
+        }
         @if (Candidates(slot) is { Count: > 0 } top)
         {
             <section class="candidates" aria-label="Candidats">
@@ -75,6 +79,18 @@
                 }
             </ul>
         </section>
+        @if (Rows.Where(r => r.Slot.Consulted is { Length: > 0 }).ToList() is { Count: > 0 } consultedRows)
+        {
+            <section aria-label="@TimesheetUi.ConsultedLabel" title="Pour vous seulement : n'est pas envoyé à Forecast">
+                <h3>@TimesheetUi.ConsultedLabel</h3>
+                <ul class="dp-consulted-list">
+                    @foreach (var row in consultedRows)
+                    {
+                        <li><span class="dp-time">@row.Local.ToString("HH:mm")</span> @row.Slot.Consulted</li>
+                    }
+                </ul>
+            </section>
+        }
         @foreach (var row in Rows)
         {
             if (Candidates(row.Slot) is { Count: > 0 } top)
@@ -85,6 +101,19 @@
                 </section>
             }
         }
+    }
+
+    @if (Rows.Count > 0 && TimesheetUi.SelectionNotes(Rows.Select(r => r.Slot), Timeline.WorkNotes) is { Count: > 0 } notes)
+    {
+        <section aria-label="Notes de travail">
+            <h3>Notes de travail</h3>
+            <ul class="dp-notes">
+                @foreach (var note in notes)
+                {
+                    <li><span class="dp-time">@TimesheetUi.NoteTime(note, TimeZone)</span> « @note.Text »</li>
+                }
+            </ul>
+        </section>
     }
 
     @if (Rows.Count > 0)

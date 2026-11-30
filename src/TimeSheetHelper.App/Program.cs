@@ -57,6 +57,9 @@ builder.Services.AddSingleton(sp => new UpdateService(
     sp.GetRequiredService<ILogger<UpdateService>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 builder.Services.AddSingleton<AboutService>();
+builder.Services.Configure<WorkPromptOptions>(builder.Configuration.GetSection(WorkPromptOptions.SectionName));
+builder.Services.AddSingleton<WorkPromptService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkPromptService>());
 builder.Services.AddSingleton<TrayIcon>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TrayIcon>());
 

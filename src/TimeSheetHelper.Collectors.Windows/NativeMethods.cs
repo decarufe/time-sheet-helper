@@ -31,6 +31,35 @@ internal static partial class NativeMethods
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    /// <summary>Visible-or-not titled top-level windows of the given processes.</summary>
+    public static List<(uint ProcessId, string Title, bool Visible)> GetTopLevelWindows(IReadOnlySet<uint> processIds)
+    {
+        var result = new List<(uint, string, bool)>();
+        if (processIds.Count == 0)
+            return result;
+
+        EnumWindows((hwnd, _) =>
+        {
+            GetWindowThreadProcessId(hwnd, out var pid);
+            if (processIds.Contains(pid))
+            {
+                var title = GetWindowTitle(hwnd);
+                if (title.Length > 0)
+                    result.Add((pid, title, IsWindowVisible(hwnd)));
+            }
+            return true;
+        }, IntPtr.Zero);
+        return result;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct LASTINPUTINFO
     {

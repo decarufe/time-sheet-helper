@@ -170,25 +170,79 @@ public class SlotAllocatorTests
     }
 
     [Fact]
-    public void Heavy_vs_code_editing_beats_the_meeting()
+    public void Meeting_wins_even_over_heavy_editing_and_notes_what_was_used_during_it()
     {
         var slot = Slot(Fx.Mon(10),
         [
             Meeting(Fx.Mon(10), Fx.Mon(10, 30)),
             Focus(Fx.Mon(10), Fx.Mon(10, 12), "contoso/a", ActivitySource.VsCode),
         ]);
-        Assert.Equal(SlotKind.Activity, slot.Kind);
-        Assert.Equal(TaskA, slot.TaskId);
-        Assert.Contains(slot.Alternatives, c => c.TaskId == TaskMeeting);
+        Assert.Equal(SlotKind.Meeting, slot.Kind);
+        Assert.Equal(TaskMeeting, slot.TaskId);
+        Assert.Equal("Daily standup", slot.Notes);
+        Assert.Equal("VS Code : contoso/a", slot.Consulted);
     }
 
     [Fact]
-    public void Editing_threshold_is_configurable()
+    public void Yielding_to_heavy_editing_can_be_turned_back_on()
+    {
+        ActivityEvent[] activities = [Meeting(Fx.Mon(10), Fx.Mon(10, 30)), Focus(Fx.Mon(10), Fx.Mon(10, 12), "contoso/a", ActivitySource.VsCode)];
+
+        var yields = Slot(Fx.Mon(10), activities, configure: o => o.MeetingYieldsToEditingAbove = TimeSpan.FromMinutes(8));
+        Assert.Equal(SlotKind.Activity, yields.Kind);
+        Assert.Equal(TaskA, yields.TaskId);
+        Assert.Contains(yields.Alternatives, c => c.TaskId == TaskMeeting);
+
+        var holds = Slot(Fx.Mon(10), activities, configure: o => o.MeetingYieldsToEditingAbove = TimeSpan.FromMinutes(14));
+        Assert.Equal(SlotKind.Meeting, holds.Kind);
+    }
+
+    [Fact]
+    public void Teams_call_wins_over_the_windows_used_during_it_even_while_idle()
+    {
+        var slot = Slot(Fx.Mon(14),
+        [
+            Fx.Act(ActivitySource.TeamsCall, Fx.Mon(13, 55), Fx.Mon(14, 40), a => { a.Subject = "Revue avec Nathalie"; a.Kind = "call"; a.ProcessName = "ms-teams"; }),
+            Focus(Fx.Mon(14), Fx.Mon(14, 8), "contoso/a"),
+            Fx.Act(ActivitySource.Idle, Fx.Mon(14, 8), Fx.Mon(14, 15)),
+        ]);
+        Assert.Equal(SlotKind.Meeting, slot.Kind);
+        Assert.Null(slot.TaskId);
+        Assert.StartsWith("meeting:", slot.GroupKey);
+        Assert.Equal("Revue avec Nathalie", slot.Notes);
+        Assert.Equal("Code : contoso/a", slot.Consulted);
+    }
+
+    [Fact]
+    public void Consulted_leaves_out_teams_and_short_activities_merges_sources_and_keeps_the_three_longest()
     {
         var slot = Slot(Fx.Mon(10),
-            [Meeting(Fx.Mon(10), Fx.Mon(10, 30)), Focus(Fx.Mon(10), Fx.Mon(10, 12), "contoso/a", ActivitySource.VsCode)],
-            configure: o => o.MeetingYieldsToEditingAbove = TimeSpan.FromMinutes(14));
+        [
+            Meeting(Fx.Mon(10), Fx.Mon(10, 30)),
+            Fx.Act(ActivitySource.Focus, Fx.Mon(10), Fx.Mon(10, 2), a => { a.ProcessName = "ms-teams"; a.Title = "Daily | Microsoft Teams"; }),
+            Focus(Fx.Mon(10, 2), Fx.Mon(10, 6), "contoso/a"),
+            Focus(Fx.Mon(10, 2), Fx.Mon(10, 5), "contoso/a", ActivitySource.VsCode),
+            Fx.Act(ActivitySource.Focus, Fx.Mon(10, 6), Fx.Mon(10, 9), a => { a.ProcessName = "msedge"; a.Title = "Pull request 12 - Repos"; }),
+            Fx.Act(ActivitySource.Focus, Fx.Mon(10, 9), Fx.Mon(10, 11), a => { a.ProcessName = "OUTLOOK"; a.Title = "Boîte de réception"; }),
+            Fx.Act(ActivitySource.Focus, Fx.Mon(10, 11), Fx.Mon(10, 13), a => { a.ProcessName = "notepad"; a.FilePath = @"C:
+otes	odo.txt"; }),
+            Fx.Act(ActivitySource.Focus, Fx.Mon(10, 13), Fx.Mon(10, 13, 30), a => { a.ProcessName = "calc"; a.Title = "Calculatrice"; }),
+        ]);
+
         Assert.Equal(SlotKind.Meeting, slot.Kind);
+        Assert.Equal("Code : contoso/a · msedge : Pull request 12 - Repos · OUTLOOK : Boîte de réception", slot.Consulted);
+    }
+
+    [Fact]
+    public void Slot_without_meeting_has_nothing_consulted_but_an_assigned_meeting_slot_keeps_it()
+    {
+        Assert.Null(Slot(Fx.Mon(9), [Focus(Fx.Mon(9), Fx.Mon(9, 15), "contoso/a")]).Consulted);
+
+        var start = Fx.Mon(10);
+        var assigned = Slot(start, [Meeting(Fx.Mon(10), Fx.Mon(10, 30)), Focus(Fx.Mon(10), Fx.Mon(10, 5), "contoso/b")],
+            [new SlotOverride { SlotStartUtc = start, ForecastTaskId = TaskA }]);
+        Assert.Equal(SlotKind.Override, assigned.Kind);
+        Assert.Equal("Code : contoso/b", assigned.Consulted);
     }
 
     [Theory]
