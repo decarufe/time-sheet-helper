@@ -1,6 +1,7 @@
 @using TimeSheetHelper.Core.Timesheets
 @using TimeSheetHelper.Forecast
 @using TimeSheetHelper.Forecast.Submission
+@inject IJSRuntime JS
 
 <section class="day-panel" aria-labelledby="@titleId" aria-busy="@(Loading || Sending ? "true" : null)">
     <div class="dp-head">
@@ -79,6 +80,32 @@
                     </tbody>
                 </table>
             </div>
+
+            var manual = DayStateLabels.ManualEntries(Plan);
+            @if (manual.Lines.Count > 0)
+            {
+                <div class="dp-manual" role="note" aria-labelledby="@manualId">
+                    <h4 id="@manualId"><Icon Name="edit" Small="true" /> À saisir à la main dans Forecast</h4>
+                    <p class="dp-help">@manual.Help</p>
+                    <ul>
+                        @foreach (var line in manual.Lines)
+                        {
+                            <li>
+                                <span class="task">@line.Category</span>
+                                <span class="num">@DayStateLabels.Hours(line.Hours)</span>
+                                @if (line.Notes is { } notes)
+                                {
+                                    <span class="note">« @notes »</span>
+                                    <button type="button" class="link" title="Copier la note pour la coller dans Forecast"
+                                            @onclick="() => CopyAsync(notes)">
+                                        @(copied == notes ? "Copiée" : "Copier la note")
+                                    </button>
+                                }
+                            </li>
+                        }
+                    </ul>
+                </div>
+            }
         }
 
         <div class="dp-actions">
@@ -120,7 +147,9 @@
 @code {
     private readonly string titleId = $"day-panel-{Guid.NewGuid():N}";
     private readonly string reasonId = $"day-reason-{Guid.NewGuid():N}";
+    private readonly string manualId = $"day-manual-{Guid.NewGuid():N}";
     private bool confirmSend;
+    private string? copied;
 
     [Parameter, EditorRequired] public DateOnly Date { get; set; }
 
@@ -181,6 +210,19 @@
     {
         confirmSend = false;
         return OnSend.InvokeAsync();
+    }
+
+    private async Task CopyAsync(string notes)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", notes);
+            copied = notes;
+        }
+        catch (JSException)
+        {
+            // Clipboard refused (insecure context or no permission): the note stays visible to copy by hand.
+        }
     }
 
     private static string Number(decimal? hours) => hours is { } h ? h.ToString("0.##", TimesheetUi.French) : "–";

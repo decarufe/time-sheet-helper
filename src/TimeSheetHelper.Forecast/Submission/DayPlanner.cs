@@ -6,7 +6,7 @@ namespace TimeSheetHelper.Forecast.Submission;
 /// <summary>
 /// State of one (task, day) cell. D = hours of the draft, F = hours read in Forecast, S = <see cref="DaySubmissionCell.SentHours"/>.
 /// Equal = within <see cref="ForecastFillPlanner.Tolerance"/>. Evaluated in this order:
-/// Ignored &gt; NotAttempted &gt; Deleted &gt; Unchanged &gt; New &gt; Modified &gt; Conflict.
+/// Ignored &gt; NotAttempted &gt; ManualToEnter/ManualEntered &gt; Deleted &gt; Unchanged &gt; New &gt; Modified &gt; Conflict.
 /// </summary>
 public enum CellState
 {
@@ -30,6 +30,12 @@ public enum CellState
 
     /// <summary>The send stopped before this cell, or Forecast could not be read whole (G4).</summary>
     NotAttempted,
+
+    /// <summary>Internal time (no project, no task number): to enter by hand in Forecast, never written by the application.</summary>
+    ManualToEnter,
+
+    /// <summary>Internal time that Forecast already holds (registrations without project of the day, compared as a group).</summary>
+    ManualEntered,
 }
 
 /// <summary>Operation planned for a cell.</summary>
@@ -46,10 +52,15 @@ public sealed record CellPlan(
     CellOperation Operation,
     IReadOnlyList<ConflictResolution> AllowedResolutions,
     string? BlockedReason,
-    int? AmbiguousGroup = null);
+    int? AmbiguousGroup = null,
+    string? Notes = null,
+    CellChannel Channel = CellChannel.Mcp);
+
+/// <summary>How a cell's operation reaches Forecast: its MCP server, or the REST API (internal time, when an API key is configured).</summary>
+public enum CellChannel { Mcp, Rest }
 
 /// <summary>What the send button of a day offers (labels: contracts §3.2).</summary>
-public enum DayGate { NothingToSend, NothingNew, ReadForecastFirst, ResolveConflicts, Send, SendChanges, Resume, InProgress }
+public enum DayGate { NothingToSend, NothingNew, ReadForecastFirst, ResolveConflicts, Send, SendChanges, Resume, InProgress, ManualPending }
 
 public sealed record DayPlan(
     DateOnly WeekStart,
@@ -95,7 +106,8 @@ public static class DayPlanner
         DaySubmission? previous,
         IReadOnlySet<int> ignoredTaskIds,
         IReadOnlyDictionary<int, ForecastTask> tasks,
-        ForecastCapabilities capabilities)
+        ForecastCapabilities capabilities,
+        IReadOnlySet<int>? restTaskIds = null)
     {
         var draft = draftEntries
             .Where(e => e.Date == date)
@@ -106,20 +118,54 @@ public static class DayPlanner
         var sent = (previous?.Cells ?? []).GroupBy(c => c.ForecastTaskId).ToDictionary(g => g.Key, g => g.First());
         var ids = draft.Keys.Union(sent.Keys).ToList();
 
+        // Internal time cannot be written: its cells are entered by hand and compared as a group with the registrations without project.
+        var manualIds = draft.Keys
+            .Where(id => !ignoredTaskIds.Contains(id) && tasks.TryGetValue(id, out var t) && InternalTime.Is(t))
+            .ToHashSet();
+
         var dayEntries = forecast.Entries.Where(e => e.Date == date).ToList();
+        var nonProject = dayEntries.Where(InternalTime.IsNonProject).ToList();
+
+        // Internal time the REST API can write (API key configured, category matched) is planned like any cell, on the registrations the
+        // application wrote (their id was kept). Never over hours typed by hand: when the day already holds internal time the application did
+        // not write, the categories not written yet stay in the manual group.
+        var restIds = ids
+            .Where(id => restTaskIds?.Contains(id) == true && !ignoredTaskIds.Contains(id) && tasks.TryGetValue(id, out var t) && InternalTime.Is(t))
+            .ToHashSet();
+        var restEntries = new Dictionary<int, ForecastRemoteEntry>();
+        foreach (var id in restIds)
+        {
+            if (sent.TryGetValue(id, out var sentCell) && sentCell.ForecastEntryId is { } sentId
+                && nonProject.FirstOrDefault(e => string.Equals(e.EntryId, sentId, StringComparison.Ordinal)) is { } entry)
+                restEntries[id] = entry;
+        }
+        var byHand = nonProject.Except(restEntries.Values).ToList();
+        if (byHand.Count > 0)
+            restIds.RemoveWhere(id => !restEntries.ContainsKey(id) && draft.ContainsKey(id));
+        manualIds.ExceptWith(restIds);
+
+        var manual = new ManualGroup(
+            manualIds,
+            manualIds.Sum(id => draft[id]),
+            byHand.Count > 0 ? byHand.Sum(e => e.Hours) : null,
+            manualIds.ToDictionary(id => id, id => NotesOf(draftEntries.Where(e => e.Date == date && e.ForecastTaskId == id))));
+
         var complete = forecast.IsComplete;
         var attribution = complete
-            ? Attribute(dayEntries, ids.Where(id => !ignoredTaskIds.Contains(id)).ToList(), draft, sent.Values, tasks)
+            ? Attribute(dayEntries.Except(nonProject).ToList(),
+                ids.Where(id => !ignoredTaskIds.Contains(id) && !manualIds.Contains(id) && !restIds.Contains(id)).ToList(), draft, sent.Values, tasks)
+                .With(restEntries.ToDictionary(kv => kv.Key, kv => new AttributedCell(kv.Value.Hours, [kv.Value])))
             : Attribution.Empty;
 
         var cells = ids
-            .Select(id => PlanCell(id, date, draft, sent, ignoredTaskIds, tasks, capabilities, forecast, attribution))
+            .Select(id => PlanCell(id, date, draft, sent, ignoredTaskIds, tasks, restIds.Contains(id) ? RestCapabilities : capabilities, forecast, attribution, manual)
+                is var cell && restIds.Contains(id) ? cell with { Channel = CellChannel.Rest } : cell)
             .OrderBy(c => c.TaskDisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(c => c.ForecastTaskId)
             .ToList();
 
         var currentFingerprint = DayFingerprint.Compute(date,
-            draft.Where(c => !ignoredTaskIds.Contains(c.Key)).Select(c => (c.Key, c.Value)));
+            draft.Where(c => !ignoredTaskIds.Contains(c.Key) && !manualIds.Contains(c.Key)).Select(c => (c.Key, c.Value)));
         var previousStatus = Normalize(previous);
         var status = StatusOf(previousStatus, complete, cells);
         var gate = GateOf(previousStatus, complete, cells);
@@ -127,10 +173,14 @@ public static class DayPlanner
         return new DayPlan(weekStart, date, status, currentFingerprint, previous?.Fingerprint, cells, gate, complete, capabilities);
     }
 
+    /// <summary>The REST API creates, changes and removes a registration of internal time, whatever the MCP server offers.</summary>
+    private static readonly ForecastCapabilities RestCapabilities =
+        new(ForecastCapability.Available, ForecastCapability.Available, ForecastCapability.Available, null);
+
     private static CellPlan PlanCell(
         int id, DateOnly date, Dictionary<int, decimal> draft, Dictionary<int, DaySubmissionCell> sent, IReadOnlySet<int> ignored,
         IReadOnlyDictionary<int, ForecastTask> tasks, ForecastCapabilities capabilities, ForecastDayRead forecast,
-        Attribution attribution)
+        Attribution attribution, ManualGroup manual)
     {
         var d = draft.GetValueOrDefault(id);
         decimal? s = sent.TryGetValue(id, out var sentCell) ? sentCell.SentHours : null;
@@ -151,14 +201,22 @@ public static class DayPlanner
                 "Lecture de Forecast incomplète : cellule non comparée, rien n'est écrit. Relisez Forecast."
                 + (forecast.Detail is { } detail ? $" (Détail : {detail})" : ""));
 
+        if (manual.TaskIds.Contains(id))
+            return Cell(manual.IsEntered ? CellState.ManualEntered : CellState.ManualToEnter, CellOperation.None, forecastHours: manual.ForecastHours)
+                with { Notes = manual.Notes[id] };
+
         if (attribution.Ambiguous.TryGetValue(id, out var ambiguous))
             return Cell(CellState.Conflict, CellOperation.None,
                 $"Forecast contient {ambiguous.Hours:0.##} h sur ce projet le {date:yyyy-MM-dd} sans qu'on puisse les répartir entre les tâches du jour : "
                 + "rien n'est écrit, pour ne pas créer de doublon. Vérifiez dans Forecast.",
                 [ConflictResolution.Keep], ambiguous.Hours, ambiguous.Group);
 
-        var canDelete = capabilities.Delete == ForecastCapability.Available && entryId is not null;
-        var canUpdate = capabilities.Update == ForecastCapability.Available && entryId is not null;
+        // Through the REST API, a registration submitted, approved or invoiced is never changed nor removed (the MCP writer checks it itself).
+        var locked = ReferenceEquals(capabilities, RestCapabilities) && found?.Entries.Any(e => e.IsApproved || e.IsSubmitted || e.Invoiced) == true
+            ? "La saisie de Forecast est soumise, approuvée ou facturée : rien n'est écrit. Changez-la dans Forecast si besoin."
+            : null;
+        var canDelete = capabilities.Delete == ForecastCapability.Available && entryId is not null && locked is null;
+        var canUpdate = capabilities.Update == ForecastCapability.Available && entryId is not null && locked is null;
 
         if (d == 0 && s is not null)
         {
@@ -167,7 +225,7 @@ public static class DayPlanner
             if (Equal(f.Value, s.Value))
                 return canDelete
                     ? Cell(CellState.Deleted, CellOperation.Delete)
-                    : Cell(CellState.Deleted, CellOperation.None, Unavailable(capabilities.Delete, entryId, "la suppression", "Supprimez-la dans Forecast."));
+                    : Cell(CellState.Deleted, CellOperation.None, locked ?? Unavailable(capabilities.Delete, entryId, "la suppression", "Supprimez-la dans Forecast."));
             return Cell(CellState.Conflict, CellOperation.None, null, Resolutions(d, f.Value, canDelete, canUpdate));
         }
 
@@ -187,7 +245,7 @@ public static class DayPlanner
         if (s is not null && Equal(f.Value, s.Value))
             return canUpdate
                 ? Cell(CellState.Modified, CellOperation.Update)
-                : Cell(CellState.Modified, CellOperation.None, Unavailable(capabilities.Update, entryId, "la modification", "Modifiez-la dans Forecast."));
+                : Cell(CellState.Modified, CellOperation.None, locked ?? Unavailable(capabilities.Update, entryId, "la modification", "Modifiez-la dans Forecast."));
 
         return Cell(CellState.Conflict, CellOperation.None, null, Resolutions(d, f.Value, canDelete, canUpdate));
     }
@@ -259,10 +317,29 @@ public static class DayPlanner
         if (cells.Any(c => c.BlockedReason is not null && c.State != CellState.Ignored))
             return DayGate.ResolveConflicts;
 
+        if (cells.Any(c => c.State == CellState.ManualToEnter))
+            return DayGate.ManualPending;
+
         return cells.Any(c => c.State != CellState.Ignored) ? DayGate.NothingNew : DayGate.NothingToSend;
     }
 
+    /// <summary>The notes of the draft entries, trimmed and without repeats: « Course ; Yoga ».</summary>
+    private static string? NotesOf(IEnumerable<TimesheetEntry> entries)
+    {
+        var notes = entries.Select(e => e.Notes?.Trim()).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+        return notes.Count == 0 ? null : string.Join(" ; ", notes);
+    }
+
     private static bool Equal(decimal a, decimal b) => Math.Abs(a - b) <= ForecastFillPlanner.Tolerance;
+
+    /// <summary>
+    /// The internal time cells of the day. Forecast does not say which category a registration without project belongs to, so they are
+    /// compared as a group: entered when Forecast holds at least the hours of the draft.
+    /// </summary>
+    private sealed record ManualGroup(IReadOnlySet<int> TaskIds, decimal DraftHours, decimal? ForecastHours, IReadOnlyDictionary<int, string?> Notes)
+    {
+        public bool IsEntered => ForecastHours is { } f && f >= DraftHours - ForecastFillPlanner.Tolerance;
+    }
 
     private sealed record AttributedCell(decimal Hours, IReadOnlyList<ForecastRemoteEntry> Entries)
     {
@@ -273,6 +350,10 @@ public static class DayPlanner
     private sealed record Attribution(IReadOnlyDictionary<int, AttributedCell> Cells, IReadOnlyDictionary<int, (decimal Hours, int Group)> Ambiguous)
     {
         public static Attribution Empty { get; } = new(new Dictionary<int, AttributedCell>(), new Dictionary<int, (decimal, int)>());
+
+        /// <summary>The same attribution, plus <paramref name="more"/> cells.</summary>
+        public Attribution With(IReadOnlyDictionary<int, AttributedCell> more) =>
+            more.Count == 0 ? this : this with { Cells = Cells.Concat(more).ToDictionary(kv => kv.Key, kv => kv.Value) };
     }
 
     private static Attribution Attribute(

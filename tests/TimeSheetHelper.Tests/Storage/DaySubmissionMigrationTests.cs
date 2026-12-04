@@ -31,10 +31,15 @@ public sealed class DaySubmissionMigrationTests : IAsyncLifetime
     {
         await using var old = Db();
         old.GetService<IMigrator>().Migrate(PreviousMigration);
-        var task = new ForecastTask { ExternalId = "T-1", ProjectName = "Projet", TaskName = "Tâche" };
-        var other = new ForecastTask { ExternalId = "T-2", ProjectName = "Projet", TaskName = "Autre" };
-        old.ForecastTasks.AddRange(task, other);
-        await old.SaveChangesAsync();
+        // The tasks are written in SQL, with the columns of that schema only: the current model may have more (a later migration adds them).
+        await old.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO ForecastTasks (Id, ExternalId, ProjectName, TaskName, IsActive, IsFavorite, ExcludeFromSubmission, LastSeenUtc)
+            VALUES (1, 'T-1', 'Projet', 'Tâche', 1, 0, 0, '2026-10-01 00:00:00'),
+                   (2, 'T-2', 'Projet', 'Autre', 1, 0, 0, '2026-10-01 00:00:00');
+            """);
+        var task = new ForecastTask { Id = 1, ExternalId = "T-1", ProjectName = "Projet", TaskName = "Tâche" };
+        var other = new ForecastTask { Id = 2, ExternalId = "T-2", ProjectName = "Projet", TaskName = "Autre" };
         old.TimesheetDrafts.AddRange(
             new TimesheetDraft
             {

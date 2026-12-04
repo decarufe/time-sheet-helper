@@ -23,6 +23,12 @@ public sealed class ForecastTask
     /// </summary>
     public bool ExcludeFromSubmission { get; set; }
 
+    /// <summary>
+    /// For internal time (no project, no task number): the id of its category of Forecast's non-project time, matched by name through the
+    /// REST API. Set only when an API key is configured; lets the hours be registered through the REST API instead of by hand.
+    /// </summary>
+    public int? NonProjectTimeId { get; set; }
+
     public DateTime LastSeenUtc { get; set; }
 
     /// <summary>ExternalId of the built-in task that removes slots or meetings from the timesheet.</summary>

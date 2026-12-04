@@ -103,6 +103,9 @@ namespace TimeSheetHelper.Storage.Migrations
                     b.Property<DateTime>("LastSeenUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("NonProjectTimeId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("ProjectCode")
                         .HasColumnType("TEXT");
 

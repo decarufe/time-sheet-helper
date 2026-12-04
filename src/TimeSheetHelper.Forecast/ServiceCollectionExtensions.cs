@@ -23,6 +23,16 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ForecastTimesheetWriter>();
         services.AddSingleton<Submission.ISubmissionGapService, Submission.SubmissionGapService>();
         services.AddSingleton<ForecastCommands>();
+
+        // Internal time through Forecast's REST API: only used when an API key is saved (the MCP server cannot register it).
+        services.AddSingleton<IForecastApiKeyStore, ForecastApiKeyStore>();
+        services.AddSingleton(sp => new ForecastRestClient(
+            new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) }),
+            sp.GetRequiredService<IForecastApiKeyStore>(),
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ForecastOptions>>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ForecastRestClient>>()));
+        services.AddSingleton<IInternalTimeRegistrar, InternalTimeRegistrar>();
+        services.AddSingleton<InternalTimeSetup>();
         return services;
     }
 }

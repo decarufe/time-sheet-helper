@@ -19,6 +19,7 @@
 @inject ForecastTaskReader TaskReader
 @inject IDbContextFactory<TimeSheetDbContext> DbFactory
 @inject TimeProvider Clock
+@inject InternalTimeSetup InternalTimeApi
 
 <PageTitle>Sources — Time Sheet Helper</PageTitle>
 
@@ -366,6 +367,41 @@
         </div>
         <OpStatus State="@Op("forecast")" />
     </article>
+
+    <article class="card wide">
+        <header class="card-head">
+            <h3>Temps interne (« Internal Time »)</h3>
+            <span class="pill @(internalTimeHasKey ? "ok" : "muted-pill")">@(internalTimeHasKey ? "Saisi par l'API" : "Saisi à la main")</span>
+        </header>
+        <p class="hint">
+            Le serveur MCP de Forecast ne peut pas saisir le temps interne (sans projet ni tâche) : par défaut, l'application l'exclut de l'envoi
+            et l'affiche « à saisir à la main ». Avec une clé de l'API REST de Forecast (créée par un administrateur dans
+            <em>Admin → API</em>), l'application le saisit elle-même. Cette clé donne un accès complet au compte Forecast de la compagnie :
+            elle est conservée chiffrée sur ce poste et n'est plus jamais affichée.
+        </p>
+        @if (internalTimeStatus is { } st)
+        {
+            <p class="hint">@StatusText(st)</p>
+            @if (st.NotLinked.Count > 0)
+            {
+                <p class="hint">Sans catégorie correspondante dans Forecast (à saisir à la main) : @string.Join(", ", st.NotLinked).</p>
+            }
+        }
+        <div class="secret-row">
+            <label class="visually-hidden" for="in-forecast-api-key">Clé d'API Forecast</label>
+            <input id="in-forecast-api-key" type="password" autocomplete="off" spellcheck="false"
+                   placeholder="@(internalTimeHasKey ? "Nouvelle clé pour remplacer" : "Coller la clé d'API")"
+                   value="@apiKeyInput" @oninput="e => apiKeyInput = e.Value?.ToString()" />
+            <button class="primary" disabled="@(IsBusy("internal-time") || string.IsNullOrWhiteSpace(apiKeyInput))" @onclick="SaveApiKeyAsync">
+                @(internalTimeHasKey ? "Remplacer" : "Enregistrer et tester")
+            </button>
+        </div>
+        <div class="card-actions">
+            <button disabled="@(IsBusy("internal-time") || !internalTimeHasKey)" @onclick="RefreshInternalTimeAsync">Tester et relier les catégories</button>
+            <button disabled="@(IsBusy("internal-time") || !internalTimeHasKey)" @onclick="RemoveApiKeyAsync">Retirer la clé</button>
+        </div>
+        <OpStatus State="@Op("internal-time")" />
+    </article>
 </div>
 
 @code {
@@ -383,6 +419,9 @@
     private int activeTasks;
     private DateTime? lastTaskSeenUtc;
     private bool forecastHasCredentials;
+    private bool internalTimeHasKey;
+    private string? apiKeyInput;
+    private InternalTimeStatus? internalTimeStatus;
     private System.Threading.Timer? refreshTimer;
     private bool disposed;
 
@@ -392,6 +431,7 @@
     {
         RefreshSecretStates();
         forecastHasCredentials = ForecastConnector.HasCredentials;
+        internalTimeHasKey = InternalTimeApi.HasKey;
         await LoadTaskCountAsync();
     }
 
@@ -648,9 +688,47 @@
         RunOpAsync("forecast", "Lecture des tâches dans Forecast…", async () =>
         {
             var result = await ForecastOps.RunAsync("synchronisation des tâches", ct => TaskReader.SyncTasksAsync(ct));
+            if (InternalTimeApi.HasKey)
+                internalTimeStatus = await InternalTimeApi.RefreshAsync(); // new internal tasks are matched to their category
             await LoadTaskCountAsync();
             return result.Warning is not null ? throw new InvalidOperationException(result.Warning) : result.Summary;
         });
+
+    private Task SaveApiKeyAsync() =>
+        RunOpAsync("internal-time", "Test de la clé auprès de Forecast…", async () =>
+        {
+            var status = await InternalTimeApi.SaveKeyAsync(apiKeyInput!);
+            apiKeyInput = null;
+            internalTimeHasKey = InternalTimeApi.HasKey;
+            internalTimeStatus = status;
+            return status.Outcome == ForecastRestOutcome.Ok
+                ? "Clé enregistrée."
+                : throw new InvalidOperationException(StatusText(status) + " La clé n'est pas enregistrée.");
+        });
+
+    private Task RefreshInternalTimeAsync() =>
+        RunOpAsync("internal-time", "Lecture des catégories de temps interne…", async () =>
+        {
+            internalTimeStatus = await InternalTimeApi.RefreshAsync();
+            return internalTimeStatus.Outcome == ForecastRestOutcome.Ok ? "Catégories reliées." : throw new InvalidOperationException(StatusText(internalTimeStatus));
+        });
+
+    private Task RemoveApiKeyAsync() =>
+        RunOpAsync("internal-time", "Retrait de la clé…", async () =>
+        {
+            await InternalTimeApi.RemoveKeyAsync();
+            internalTimeHasKey = false;
+            internalTimeStatus = null;
+            return "Clé retirée : le temps interne se saisit à la main.";
+        });
+
+    private static string StatusText(InternalTimeStatus status) => status.Outcome switch
+    {
+        ForecastRestOutcome.Ok => $"Clé acceptée par Forecast : {status.Categories} catégorie(s) de temps non-projet, {status.Linked} tâche(s) interne(s) reliée(s).",
+        ForecastRestOutcome.Unauthorized => "Clé refusée par Forecast.",
+        ForecastRestOutcome.NotConfigured => "Aucune clé : le temps interne se saisit à la main.",
+        _ => $"Forecast n'a pas pu être joint ({status.Message}).",
+    };
 
     public void Dispose()
     {

@@ -60,6 +60,17 @@ public sealed class ForecastOptions
 
     internal string ResolvedAuthFile => AuthFile ?? Path.Combine(DataPaths.Root, "forecast-mcp-auth.bin");
 
+    /// <summary>
+    /// Forecast's REST API (https://github.com/Forecast-it/API), only used to register internal time, which the MCP server cannot do.
+    /// It needs an API key created in Forecast's Admin section; without one, internal time is entered by hand.
+    /// </summary>
+    public string RestApiUrl { get; set; } = "https://api.forecast.it/api/v1/";
+
+    /// <summary>File that stores the REST API key, protected with DPAPI.</summary>
+    public string? ApiKeyFile { get; set; }
+
+    internal string ResolvedApiKeyFile => ApiKeyFile ?? Path.Combine(DataPaths.Root, "forecast-api-key.bin");
+
     internal Uri RedirectUri => new($"http://localhost:{OAuthRedirectPort}/callback");
 
     /// <summary>The MCP endpoint: the one of the ".mcp.json" server entry when there is one, otherwise <see cref="McpUrl"/>.</summary>

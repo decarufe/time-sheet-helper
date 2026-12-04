@@ -208,6 +208,12 @@ public sealed class ForecastFillReport
     /// <summary>Hours of the draft left out of this fill because their task is ignored (flagged, or ignored by the user for this submission): they are not sent.</summary>
     public List<SubmissionIgnoredCell> IgnoredCells { get; } = [];
 
+    /// <summary>
+    /// Hours of the draft on internal time (<see cref="InternalTime"/>): the MCP server cannot register time without a project, so they are
+    /// left out of this fill and entered by hand in Forecast.
+    /// </summary>
+    public List<SubmissionIgnoredCell> ManualCells { get; } = [];
+
     public bool Success => Cells.All(c => c.IsOk) && Cells.Count > 0;
 
     /// <summary>Some cells are in Forecast and others are not: running the fill again registers only what is missing.</summary>
