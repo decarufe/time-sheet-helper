@@ -15,6 +15,7 @@ public class ShortcutMapTests
     [InlineData("5", "taches")]
     [InlineData("6", "sources")]
     [InlineData("7", "activite")]
+    [InlineData("8", "notifications")]
     public void Alt_digit_navigates_to_the_matching_route(string key, string route)
     {
         var action = ShortcutMap.Resolve(Chord(key, alt: true));
@@ -34,10 +35,10 @@ public class ShortcutMapTests
 
     [Theory]
     [InlineData("0")]
-    [InlineData("8")]
     [InlineData("9")]
     [InlineData("a")]
-    public void Alt_key_outside_the_seven_destinations_does_nothing(string key)
+    [InlineData("!")]
+    public void Alt_key_outside_the_eight_destinations_does_nothing(string key)
     {
         Assert.Equal(ShortcutKind.None, ShortcutMap.Resolve(Chord(key, alt: true)).Kind);
     }
@@ -104,11 +105,12 @@ public class ShortcutMapTests
     }
 
     [Fact]
-    public void Destinations_are_numbered_one_to_seven_in_order_with_unique_routes()
+    public void Destinations_are_numbered_one_to_eight_with_unique_routes()
     {
         var destinations = ShortcutMap.Destinations;
 
-        Assert.Equal(Enumerable.Range(1, 7), destinations.Select(d => d.Shortcut));
+        // Grouped by section, so Alt+8 (Notifications, Configuration) comes before Alt+7 (Activité brute, Avancé).
+        Assert.Equal(Enumerable.Range(1, 8), destinations.Select(d => d.Shortcut).Order());
         Assert.Equal(destinations.Count, destinations.Select(d => d.Route).Distinct().Count());
         Assert.Equal(destinations.Count, destinations.Select(d => d.Label).Distinct().Count());
     }
@@ -134,6 +136,7 @@ public class ShortcutMapTests
     [InlineData("taches/12", "Tâches")]
     [InlineData("sources", "Sources")]
     [InlineData("activite", "Activité brute")]
+    [InlineData("notifications", "Notifications")]
     public void DestinationOf_resolves_the_owning_destination(string path, string label)
     {
         Assert.Equal(label, ShortcutMap.DestinationOf(path)?.Label);

@@ -42,6 +42,15 @@ public sealed class ShellMarkupTests
     }
 
     [Fact]
+    public void Shell_js_lets_every_destination_shortcut_through()
+    {
+        var range = Regex.Match(Read("wwwroot", "shell.js"), @"e\.altKey\) return /\^\[1-(\d)\]\$/");
+
+        Assert.True(range.Success, "Alt+digit filter not found in shell.js");
+        Assert.Equal(ShortcutMap.Destinations.Max(d => d.Shortcut), int.Parse(range.Groups[1].Value));
+    }
+
+    [Fact]
     public void Every_destination_has_a_description_in_the_context_panel()
     {
         var panel = LayoutFile("ContextPanel.razor");

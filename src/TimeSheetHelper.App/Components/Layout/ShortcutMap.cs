@@ -30,7 +30,7 @@ public static class ShortcutMap
 {
     private static readonly ShortcutAction None = new(ShortcutKind.None);
 
-    /// <summary>The seven destinations, in Alt+1..7 order.</summary>
+    /// <summary>The eight destinations, grouped by rail section (Alt+8 "Notifications" came last, in Configuration).</summary>
     public static IReadOnlyList<NavDestination> Destinations { get; } =
     [
         new(1, "", "Semaine", "semaine", NavSection.Time),
@@ -39,6 +39,7 @@ public static class ShortcutMap
         new(4, "regles", "Règles", "regles", NavSection.Configuration),
         new(5, "taches", "Tâches", "taches", NavSection.Configuration),
         new(6, "sources", "Sources", "sources", NavSection.Configuration),
+        new(8, "notifications", "Notifications", "bell", NavSection.Configuration),
         new(7, "activite", "Activité brute", "activite", NavSection.Advanced),
     ];
 
@@ -60,8 +61,8 @@ public static class ShortcutMap
             // Alt shortcuts stay active in a field (like the prototype) but never steal Ctrl/Meta combinations.
             if (ctrlOrMeta)
                 return None;
-            if (key.Length == 1 && key[0] is >= '1' and <= '7')
-                return new ShortcutAction(ShortcutKind.Navigate, Destinations[key[0] - '1'].Route);
+            if (key.Length == 1 && Destinations.FirstOrDefault(d => d.Shortcut == key[0] - '0') is { } destination)
+                return new ShortcutAction(ShortcutKind.Navigate, destination.Route);
             if (key.Equals("t", StringComparison.OrdinalIgnoreCase))
                 return new ShortcutAction(ShortcutKind.ToggleTheme);
             return None;
