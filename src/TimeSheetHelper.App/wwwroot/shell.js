@@ -62,7 +62,7 @@ function normalizedKey(e) {
 
 function isShortcutCandidate(e, key) {
   if (isAltGraph(e)) return key === "[" || key === "]";
-  if (e.altKey) return /^[1-7]$/.test(key) || key.toLowerCase() === "t";
+  if (e.altKey) return /^[1-8]$/.test(key) || key.toLowerCase() === "t";
   if (e.ctrlKey || e.metaKey) return key.toLowerCase() === "b";
   return key === "[" || key === "]";
 }

@@ -15,9 +15,13 @@ namespace TimeSheetHelper.App;
 /// <summary>Service registration shared by the tray app and the command line.</summary>
 public static class AppServices
 {
-    public static void AddConfiguration(IConfigurationManager configuration) =>
+    public static void AddConfiguration(IConfigurationManager configuration)
+    {
         // Per-machine settings written by the installer (Microsoft 365 app registration, Azure DevOps organizations, ...).
         configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+        // Settings saved from the UI (notifications, ...): last, so they win.
+        UserSettingsFile.AddTo(configuration);
+    }
 
     public static IServiceCollection AddTimeSheetHelper(this IServiceCollection services, IConfiguration configuration)
     {
@@ -28,6 +32,7 @@ public static class AppServices
         services.AddForecast(configuration);
         services.AddTimesheetEngine(configuration);
         services.AddSingleton<SubmissionReviewService>();
+        services.AddSingleton(sp => new UserSettingsFile(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<ILogger<UserSettingsFile>>()));
         services.AddScoped<ShellState>();
         services.AddSingleton<INavSummaryService, NavSummaryService>();
         services.AddSingleton<DayLock>();
