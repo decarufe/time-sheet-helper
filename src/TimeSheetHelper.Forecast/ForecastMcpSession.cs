@@ -423,7 +423,8 @@ public sealed partial class ForecastMcpSession(
                 $"L'outil « {tool.Name} » exige le(s) paramètre(s) {string.Join(", ", arguments.MissingRequired.Select(m => $"« {m} »"))} "
                 + "que je ne sais pas renseigner (Forecast:PersonId peut aider pour une personne).");
 
-    private async Task<string?> GetPersonIdAsync(CancellationToken cancellationToken)
+    /// <summary>The id of the signed-in person (or <see cref="ForecastOptions.PersonId"/>), null when the server cannot tell.</summary>
+    public async Task<string?> GetPersonIdAsync(CancellationToken cancellationToken)
     {
         if (_personResolved)
             return _personId;

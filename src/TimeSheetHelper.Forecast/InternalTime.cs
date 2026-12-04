@@ -25,5 +25,18 @@ public static class InternalTime
     public static bool IsNonProject(ForecastRemoteEntry entry) =>
         entry.ProjectId is null && entry.TaskCode is null && entry.ProjectName is { } name && Key(name) == Key(NonProjectName);
 
+    /// <summary>
+    /// The category of Forecast's non-project time an internal task stands for: the only internal category with the same name (case,
+    /// accents and punctuation aside). Null when the task is not internal time, or no category or several match.
+    /// </summary>
+    public static int? CategoryOf(ForecastTask task, IReadOnlyList<ForecastNonProjectTime> categories)
+    {
+        if (!Is(task))
+            return null;
+        var name = Key(task.TaskName);
+        var matches = categories.Where(c => c.IsInternalTime && Key(c.Name) == name).Select(c => c.Id).Distinct().ToList();
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
     private static string Key(string text) => new(ForecastCodes.Normalize(text).Where(char.IsLetterOrDigit).ToArray());
 }

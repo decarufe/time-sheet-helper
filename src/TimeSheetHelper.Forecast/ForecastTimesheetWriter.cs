@@ -298,6 +298,13 @@ public sealed class ForecastTimesheetWriter(
         return new ForecastCapabilities(create, update, delete, reasons.Count == 0 ? null : string.Join(" ", reasons));
     }
 
+    /// <summary>The Forecast id of the person signed in to the MCP server, null when it cannot tell.</summary>
+    public async Task<string?> GetCurrentPersonIdAsync(CancellationToken cancellationToken = default)
+    {
+        await using var session = await api.OpenAsync(cancellationToken);
+        return await session.GetPersonIdAsync(cancellationToken);
+    }
+
     /// <summary>The registrations of the signed-in person on one day, and whether the list is whole.</summary>
     public async Task<ForecastEntryRead> ReadDayAsync(DateOnly date, CancellationToken cancellationToken = default)
     {

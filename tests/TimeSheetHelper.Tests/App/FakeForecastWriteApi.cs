@@ -58,6 +58,9 @@ internal sealed class DaySubmissionHost : IDisposable
 
     public TimeSheetDbContext Db() => new(new DbContextOptionsBuilder<TimeSheetDbContext>().UseSqlite(_connection).Options);
 
+    /// <summary>The REST registrar of internal time given to the services; null: none (internal time is entered by hand).</summary>
+    public IInternalTimeRegistrar? Registrar { get; set; }
+
     public DaySubmissionService Service() => Service(new DayLock(new Factory(Db), Time));
 
     public DaySubmissionService Service(DayLock dayLock)
@@ -66,7 +69,7 @@ internal sealed class DaySubmissionHost : IDisposable
         var writer = new ForecastTimesheetWriter(
             new ForecastApi(new FakeForecastConnector(Server), Options.Create(new ForecastOptions()), NullLogger<ForecastApi>.Instance),
             factory, NullLogger<ForecastTimesheetWriter>.Instance);
-        return new DaySubmissionService(factory, writer, dayLock, Time, NullLogger<DaySubmissionService>.Instance);
+        return new DaySubmissionService(factory, writer, dayLock, Time, NullLogger<DaySubmissionService>.Instance, Registrar);
     }
 
     public DayLock NewLock() => new(new Factory(Db), Time);
@@ -210,6 +213,9 @@ internal sealed class FakeForecastWriteApi : IForecastToolClient
         Entries.Add(entry);
         return entry;
     }
+
+    /// <summary>Removes a registration (as Forecast's REST API does).</summary>
+    public bool Remove(string id) => Entries.RemoveAll(e => e.Id == id) > 0;
 
     /// <summary>Forecast is changed outside the application (another tool, the web interface).</summary>
     public void ChangeElsewhere(string id, decimal hours)

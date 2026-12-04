@@ -38,6 +38,23 @@ Le temps interne de Forecast n'a ni projet ni tâche : Forecast le liste comme �
 
 Une tâche interne marquée « Exclue de la soumission » reste simplement ignorée.
 
+### Option : saisie par l'API REST de Forecast
+
+L'API REST de Forecast (`POST /api/v1/time_registrations` avec `non_project_time`) sait écrire le temps interne, mais elle demande une clé créée par un administrateur (*Admin → API*). Cette clé donne un accès complet au compte de la compagnie. Sur la page **Sources**, la carte « Temps interne » permet de :
+
+- **Enregistrer et tester** une clé. Elle n'est gardée que si Forecast l'accepte, chiffrée (DPAPI, utilisateur Windows) dans `forecast-api-key.bin`. Elle n'est jamais affichée ni journalisée ;
+- **Tester et relier les catégories** : `GET /api/v1/non_project_time` liste les catégories, et chaque tâche interne est reliée par son nom (« Internal Time / Sport » ↔ « Sport »). Les tâches sans catégorie correspondante restent à saisir à la main. La synchronisation des tâches refait ce lien ;
+- **Retirer la clé** : les liens sont effacés et tout le temps interne revient à la saisie manuelle.
+
+Avec une clé et une catégorie reliée, une cellule interne s'envoie comme les autres. Elle est créée par l'API REST, puis modifiée ou retirée par l'identifiant que Forecast a renvoyé, et relue par le serveur MCP comme d'habitude. Garde-fous :
+
+- les heures déjà saisies à la main pour ce jour ne sont jamais doublées : tant qu'il y en a, les cellules non encore écrites restent à saisir à la main ;
+- un refus de Forecast (clé refusée, ou « Time Registration is not allowed on Internal Time ») coupe l'API REST pour la session, sans réessai, et la cellule revient à la saisie manuelle avec une ligne d'échec dans le journal ;
+- une réponse incertaine (erreur 5xx ou délai dépassé pendant une écriture) n'est jamais rejouée à l'aveugle : la relecture suivante de Forecast décide ;
+- une saisie envoyée, approuvée ou facturée n'est ni modifiée ni retirée (G7).
+
+**Non vérifié en direct :** il faut confirmer que l'identifiant de personne lu par le serveur MCP (`get_current_person`) est bien celui que l'API REST attend, et que la compagnie autorise le temps interne par l'API.
+
 ## Résoudre un conflit
 
 Pour chaque cellule en conflit, quatre choix. Les choix indisponibles restent visibles, désactivés, avec leur raison.
@@ -65,7 +82,7 @@ Compléter et Retirer modifient Forecast : une confirmation est demandée, et la
 | G10 | Empreinte du jour stable (ordre, culture) et sensible aux heures, tâches et jour | `DayFingerprintTests.G10_*` |
 | G11 | Une semaine déjà envoyée n'est jamais reproposée comme nouvelle après migration | `DaySubmissionMigrationTests.G11_*`, `Idempotence G11_*` |
 | G12 | Le journal ne contient ni secret, ni jeton, ni corps de courriel | Contrat de conception (voir ci-dessous) ; pas de test nommé G12 |
-| G13 | Le temps interne n'est jamais écrit par le serveur MCP ; il est reconnu une fois saisi à la main | `DayPlannerInternalTimeTests`, `InternalTimeSubmissionTests`, `ForecastWriterReliabilityTests.Internal_time_*` |
+| G13 | Le temps interne n'est jamais écrit par le serveur MCP ; il est reconnu une fois saisi à la main ; par l'API REST (option), il est écrit une seule fois, jamais par-dessus une saisie manuelle, et revient au manuel en cas de refus | `DayPlannerInternalTimeTests`, `DayPlannerInternalTimeRestTests`, `InternalTimeSubmissionTests`, `InternalTimeRestSubmissionTests`, `ForecastRestClientTests`, `InternalTimeSetupTests`, `ForecastWriterReliabilityTests.Internal_time_*` |
 
 Tests dans `tests\TimeSheetHelper.Tests` : `dotnet test tests\TimeSheetHelper.Tests`.
 

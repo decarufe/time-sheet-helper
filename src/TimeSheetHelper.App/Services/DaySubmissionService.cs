@@ -66,7 +66,8 @@ public sealed class DaySubmissionService(
     ForecastTimesheetWriter writer,
     DayLock dayLock,
     TimeProvider timeProvider,
-    ILogger<DaySubmissionService> logger) : IDaySubmissionService
+    ILogger<DaySubmissionService> logger,
+    IInternalTimeRegistrar? internalTime = null) : IDaySubmissionService
 {
     private readonly ConcurrentDictionary<DateOnly, CancellationTokenSource> running = new();
 
@@ -146,7 +147,7 @@ public sealed class DaySubmissionService(
         if (previous is { Status: DayStatus.InProgress, InProgressSinceUtc: { } since }
             && since <= timeProvider.GetUtcNow().UtcDateTime - DayLock.StaleAfter)
             previous = Copy(previous, DayStatus.Partial, previous.Cells);
-        return DayPlanner.Plan(context.WeekStart, date, context.Entries, read, previous, context.Ignored, context.Tasks, capabilities);
+        return DayPlanner.Plan(context.WeekStart, date, context.Entries, read, previous, context.Ignored, context.Tasks, capabilities, RestTasks(context));
     }
 
     public async Task<DaySendResult> SendAsync(
@@ -260,7 +261,7 @@ public sealed class DaySubmissionService(
             var read = await ReadAsync(date, token);
             sent = (context.Previous?.Cells ?? []).GroupBy(c => c.ForecastTaskId).ToDictionary(g => g.Key, g => (g.First().SentHours, g.First().ForecastEntryId));
             plan = DayPlanner.Plan(weekStart, date, context.Entries, read,
-                Copy(context.Previous, lease.PreviousStatus, context.Previous?.Cells ?? []), context.Ignored, context.Tasks, capabilities);
+                Copy(context.Previous, lease.PreviousStatus, context.Previous?.Cells ?? []), context.Ignored, context.Tasks, capabilities, RestTasks(context));
         }
         catch (Exception ex)
         {
@@ -309,7 +310,8 @@ public sealed class DaySubmissionService(
                 _ => CellOperation.None,
             }));
         }
-        var creates = plan.Cells.Where(c => c.Operation == CellOperation.Create).ToList();
+        var creates = plan.Cells.Where(c => c.Operation == CellOperation.Create && c.Channel == CellChannel.Mcp).ToList();
+        var restCreates = plan.Cells.Where(c => c.Operation == CellOperation.Create && c.Channel == CellChannel.Rest).ToList();
         var held = HeldHours(plan);
         var reached = new HashSet<int>();
 
@@ -341,7 +343,9 @@ public sealed class DaySubmissionService(
 
                     case CellOperation.Delete:
                     {
-                        var result = await writer.DeleteCellAsync(date, cell.ForecastTaskId, cell.ForecastEntryId!, cell.ForecastHours ?? 0m, token);
+                        var result = cell.Channel == CellChannel.Rest
+                            ? RestResult(cell, date, await internalTime!.DeleteAsync(cell.ForecastEntryId!, token), ForecastCellStatus.Deleted, Log)
+                            : await writer.DeleteCellAsync(date, cell.ForecastTaskId, cell.ForecastEntryId!, cell.ForecastHours ?? 0m, token);
                         results.Add(result);
                         if (result.Status is ForecastCellStatus.Deleted or ForecastCellStatus.Skipped)
                         {
@@ -363,7 +367,9 @@ public sealed class DaySubmissionService(
 
                     case CellOperation.Update or CellOperation.Complement:
                     {
-                        var result = await writer.UpdateCellAsync(date, cell.ForecastTaskId, cell.ForecastEntryId!, cell.ForecastHours ?? 0m, cell.DraftHours, token);
+                        var result = cell.Channel == CellChannel.Rest
+                            ? RestResult(cell, date, await internalTime!.UpdateAsync(cell.ForecastEntryId!, cell.DraftHours, token), ForecastCellStatus.Updated, Log)
+                            : await writer.UpdateCellAsync(date, cell.ForecastTaskId, cell.ForecastEntryId!, cell.ForecastHours ?? 0m, cell.DraftHours, token);
                         results.Add(result);
                         if (result.Status is ForecastCellStatus.Updated or ForecastCellStatus.Skipped)
                         {
@@ -395,6 +401,41 @@ public sealed class DaySubmissionService(
                 interrupted = true;
                 Log(JournalKind.Failed, JournalOutcome.Unknown, "Opération interrompue par une erreur : vérifiez la saisie dans Forecast.", cell.ForecastTaskId);
                 break;
+            }
+        }
+
+        foreach (var cell in restCreates)
+        {
+            if (interrupted || token.IsCancellationRequested)
+                break;
+            reached.Add(cell.ForecastTaskId);
+            try
+            {
+                var notes = NotesOf(context.Entries, date, cell.ForecastTaskId);
+                var outcome = await internalTime!.CreateAsync(context.Tasks[cell.ForecastTaskId].NonProjectTimeId!.Value, date, cell.DraftHours, notes, token);
+                var result = RestResult(cell, date, outcome, ForecastCellStatus.Ok, Log);
+                results.Add(result);
+                if (outcome.IsOk)
+                {
+                    written++;
+                    sent[cell.ForecastTaskId] = (cell.DraftHours, outcome.EntryId);
+                    Log(JournalKind.Sent, JournalOutcome.Ok, $"Temps interne saisi par l'API de Forecast : {cell.DraftHours:0.##} h.", cell.ForecastTaskId, cell.DraftHours);
+                }
+                else
+                {
+                    errors++;
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                interrupted = true;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Saisie du temps interne du {Date} interrompue", date);
+                errors++;
+                interrupted = true;
+                Log(JournalKind.Failed, JournalOutcome.Unknown, "Saisie du temps interne interrompue par une erreur : vérifiez dans Forecast.", cell.ForecastTaskId);
             }
         }
 
@@ -448,7 +489,8 @@ public sealed class DaySubmissionService(
             reread = ForecastDayRead.Unreadable(date, "relecture impossible");
         }
         var basisStatus = reached.Count > 0 ? DayStatus.Sent : lease.PreviousStatus;
-        var final = DayPlanner.Plan(weekStart, date, after.Entries, reread, Copy(context.Previous, basisStatus, Cells(sent)), after.Ignored, after.Tasks, plan.Capabilities);
+        var final = DayPlanner.Plan(weekStart, date, after.Entries, reread, Copy(context.Previous, basisStatus, Cells(sent)), after.Ignored, after.Tasks, plan.Capabilities,
+            RestTasks(after));
 
         if (final.ForecastReadComplete)
         {
@@ -508,18 +550,46 @@ public sealed class DaySubmissionService(
         foreach (var (taskId, hours) in held)
             draft.Entries.Add(new TimesheetEntry { Date = date, ForecastTaskId = taskId, Hours = hours });
         foreach (var cell in creates)
-        {
-            var notes = entries.Where(e => e.Date == date && e.ForecastTaskId == cell.ForecastTaskId && !string.IsNullOrWhiteSpace(e.Notes))
-                .Select(e => e.Notes!.Trim()).Distinct().ToList();
-            draft.Entries.Add(new TimesheetEntry
-            {
-                Date = date,
-                ForecastTaskId = cell.ForecastTaskId,
-                Hours = cell.DraftHours,
-                Notes = notes.Count == 0 ? null : string.Join(" ; ", notes),
-            });
-        }
+            draft.Entries.Add(new TimesheetEntry { Date = date, ForecastTaskId = cell.ForecastTaskId, Hours = cell.DraftHours, Notes = NotesOf(entries, date, cell.ForecastTaskId) });
         return draft;
+    }
+
+    /// <summary>The notes of the draft for one cell, joined: « Course ; Yoga ».</summary>
+    private static string? NotesOf(IReadOnlyList<TimesheetEntry> entries, DateOnly date, int taskId)
+    {
+        var notes = entries.Where(e => e.Date == date && e.ForecastTaskId == taskId && !string.IsNullOrWhiteSpace(e.Notes))
+            .Select(e => e.Notes!.Trim()).Distinct().ToList();
+        return notes.Count == 0 ? null : string.Join(" ; ", notes);
+    }
+
+    /// <summary>
+    /// The internal time tasks the REST API can write now: an API key is configured and not refused, the task is matched to its category of
+    /// non-project time and is not left out of the submission. Empty otherwise: internal time is entered by hand.
+    /// </summary>
+    private IReadOnlySet<int> RestTasks(DayContext context) =>
+        internalTime?.IsAvailable == true
+            ? context.Tasks.Values.Where(t => t.NonProjectTimeId is not null && InternalTime.Is(t) && !context.Ignored.Contains(t.Id)).Select(t => t.Id).ToHashSet()
+            : new HashSet<int>();
+
+    /// <summary>
+    /// A write of the REST API as a cell result. A refusal (key rejected, internal time not allowed through the API) is journaled: the cell
+    /// goes back to the manual entry, since the registrar is now off for the session.
+    /// </summary>
+    private static ForecastCellResult RestResult(CellPlan cell, DateOnly date, ForecastRestResult outcome, ForecastCellStatus success,
+        Action<JournalKind, JournalOutcome, string, int?, decimal?> log)
+    {
+        var (status, message) = outcome.Outcome switch
+        {
+            ForecastRestOutcome.Ok => (success, "Écrit par l'API de Forecast."),
+            ForecastRestOutcome.Unknown => (ForecastCellStatus.Unknown, $"Résultat inconnu ({outcome.Message}) : Forecast est relu avant de conclure."),
+            ForecastRestOutcome.Unauthorized or ForecastRestOutcome.Refused =>
+                (ForecastCellStatus.Error, $"Forecast refuse le temps interne par l'API ({outcome.Message}) : il est à saisir à la main dans Forecast."),
+            _ => (ForecastCellStatus.Error, $"Temps interne non écrit ({outcome.Message})."),
+        };
+        if (outcome.Outcome != ForecastRestOutcome.Ok)
+            log(JournalKind.Failed, outcome.Outcome == ForecastRestOutcome.Unknown ? JournalOutcome.Unknown : JournalOutcome.Failed,
+                message, cell.ForecastTaskId, cell.DraftHours);
+        return new ForecastCellResult(cell.ForecastTaskId, cell.TaskDisplayName, date, cell.DraftHours, cell.ForecastHours, status, message);
     }
 
     /// <summary>
@@ -531,6 +601,7 @@ public sealed class DaySubmissionService(
         var held = new Dictionary<int, decimal>();
         var groups = new HashSet<int>();
         foreach (var cell in plan.Cells.Where(c => c.Operation != CellOperation.Create
+                     && c.Channel == CellChannel.Mcp
                      && c.State is not (CellState.Ignored or CellState.ManualToEnter or CellState.ManualEntered) && c.ForecastHours is > 0))
         {
             if (cell.AmbiguousGroup is { } group && !groups.Add(group))

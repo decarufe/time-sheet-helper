@@ -33,6 +33,32 @@ public sealed class InternalTimeTests
     public void The_built_in_ignored_task_is_not_internal() =>
         Assert.False(InternalTime.Is(new ForecastTask { ExternalId = ForecastTask.IgnoredExternalId, ProjectName = "Internal Time", TaskName = "Ignoré" }));
 
+    private static readonly IReadOnlyList<ForecastNonProjectTime> Categories =
+    [
+        new(11, "Sport / Développement professionnel / Bénévolat", true),
+        new(12, "Formation", true),
+        new(13, "Vacances", false),
+        new(14, "Réunion", true),
+        new(15, "réunion ", true),
+    ];
+
+    [Theory]
+    [InlineData("sport / developpement professionnel / benevolat", 11)]
+    [InlineData("FORMATION", 12)]
+    public void A_task_of_internal_time_is_matched_to_its_category_by_name(string taskName, int expected) =>
+        Assert.Equal(expected, InternalTime.CategoryOf(new ForecastTask { ExternalId = $"Internal Time/{taskName}", ProjectName = "Internal Time", TaskName = taskName }, Categories));
+
+    [Fact]
+    public void A_category_that_is_not_internal_time_or_ambiguous_or_unknown_is_not_matched()
+    {
+        ForecastTask Named(string name) => new() { ExternalId = $"Internal Time/{name}", ProjectName = "Internal Time", TaskName = name };
+
+        Assert.Null(InternalTime.CategoryOf(Named("Vacances"), Categories));
+        Assert.Null(InternalTime.CategoryOf(Named("Réunion"), Categories));
+        Assert.Null(InternalTime.CategoryOf(Named("Lecture"), Categories));
+        Assert.Null(InternalTime.CategoryOf(new ForecastTask { ExternalId = "T12", ProjectName = "Alpha", TaskName = "Formation" }, Categories));
+    }
+
     [Fact]
     public void A_registration_without_project_is_non_project_time()
     {
