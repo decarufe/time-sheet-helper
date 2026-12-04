@@ -38,6 +38,9 @@ internal sealed class DaySubmissionHost : IDisposable
     /// <summary>Flagged "left out of the submission" (Forecast's MCP cannot register it).</summary>
     public ForecastTask Training { get; } = new() { ExternalId = "T6100", ProjectName = "Formation", TaskName = "Formation", ExcludeFromSubmission = true };
 
+    /// <summary>Internal time: no project, no task number (Forecast's MCP cannot register it).</summary>
+    public ForecastTask Sport { get; } = new() { ExternalId = "Internal Time/Sport", ProjectName = "Internal Time", TaskName = "Sport" };
+
     /// <summary>The special "ignored" task: hours classified as not work.</summary>
     public ForecastTask Ignored { get; } = new() { ExternalId = ForecastTask.IgnoredExternalId, ProjectName = "—", TaskName = "Ignoré" };
 
@@ -46,7 +49,7 @@ internal sealed class DaySubmissionHost : IDisposable
         _connection.Open();
         using var db = Db();
         db.Database.EnsureCreated();
-        db.ForecastTasks.AddRange(Dev, Meetings, Support, Training, Ignored);
+        db.ForecastTasks.AddRange(Dev, Meetings, Support, Training, Sport, Ignored);
         db.TimesheetDrafts.Add(new TimesheetDraft { WeekStart = Monday });
         db.SaveChanges();
     }
@@ -140,8 +143,11 @@ internal sealed class FakeForecastWriteApi : IForecastToolClient
     /// <summary>A task of Forecast: its number ("T3382" locally), its project.</summary>
     public sealed record RemoteTask(int Number, string Name, int ProjectId, string ProjectName);
 
-    /// <summary>One registration of the signed-in person.</summary>
-    public sealed record Registration(string Id, DateOnly Date, int Minutes, int TaskNumber, string? ApprovalStatus = null, bool Invoiced = false);
+    /// <summary>One registration of the signed-in person; <see cref="NonProject"/> as task number: internal time, without project nor task.</summary>
+    public sealed record Registration(string Id, DateOnly Date, int Minutes, int TaskNumber, string? ApprovalStatus = null, bool Invoiced = false, string? Notes = null);
+
+    /// <summary>Task number of the registrations without project (internal time, entered by hand in Forecast).</summary>
+    public const int NonProject = 0;
 
     public List<RemoteTask> Tasks { get; } =
     [
@@ -193,6 +199,14 @@ internal sealed class FakeForecastWriteApi : IForecastToolClient
     public Registration Add(DateOnly date, decimal hours, int taskNumber, string? approvalStatus = null, bool invoiced = false)
     {
         var entry = new Registration((_nextId++).ToString(CultureInfo.InvariantCulture), date, (int)(hours * 60), taskNumber, approvalStatus, invoiced);
+        Entries.Add(entry);
+        return entry;
+    }
+
+    /// <summary>Internal time entered by hand in Forecast: a registration without project nor task.</summary>
+    public Registration AddNonProject(DateOnly date, decimal hours, string notes)
+    {
+        var entry = new Registration((_nextId++).ToString(CultureInfo.InvariantCulture), date, (int)(hours * 60), NonProject, Notes: notes);
         Entries.Add(entry);
         return entry;
     }
@@ -254,17 +268,18 @@ internal sealed class FakeForecastWriteApi : IForecastToolClient
                 var to = DateOnly.Parse((string)arguments["end_date"]!, CultureInfo.InvariantCulture);
                 var items = Entries.Where(e => e.Date >= from && e.Date <= to).Select(e =>
                 {
-                    var task = Tasks.Single(t => t.Number == e.TaskNumber);
+                    var task = e.TaskNumber == NonProject ? null : Tasks.Single(t => t.Number == e.TaskNumber);
                     return new
                     {
                         entry_id = long.Parse(e.Id, CultureInfo.InvariantCulture),
                         date = e.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                         minutes = e.Minutes,
                         person_id = long.Parse(MyId, CultureInfo.InvariantCulture),
-                        project = new { id = task.ProjectId, name = task.ProjectName },
-                        task = new { id = 15990000 + task.Number, company_task_id = "T" + task.Number.ToString(CultureInfo.InvariantCulture) },
+                        project = task is null ? new { id = (int?)null, name = "Non-project time" } : new { id = (int?)task.ProjectId, name = task.ProjectName },
+                        task = task is null ? null : new { id = 15990000 + task.Number, company_task_id = "T" + task.Number.ToString(CultureInfo.InvariantCulture) },
                         approval_status = e.ApprovalStatus ?? "NOT_SUBMITTED",
                         invoiced = e.Invoiced,
+                        notes = e.Notes,
                     };
                 }).ToList();
                 return Reply(new { entry_count = items.Count, entries = items, has_more = TruncatedRead });

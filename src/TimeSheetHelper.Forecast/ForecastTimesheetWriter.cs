@@ -46,9 +46,13 @@ public sealed class ForecastTimesheetWriter(
             : ignoredTaskIds.ToHashSet();
         var automatic = SubmissionTaskScope.AutoExcluded(taskById.Values);
         report.IgnoredCells.AddRange(SubmissionTaskScope.IgnoredCells(draft, taskById, ignored, automatic, days));
-        if (ignored.Count > 0)
+        // Internal time cannot be registered through the MCP server (no project, no task): entered by hand, never written here.
+        var manual = taskById.Values.Where(t => InternalTime.Is(t) && !ignored.Contains(t.Id)).Select(t => t.Id).ToHashSet();
+        report.ManualCells.AddRange(SubmissionTaskScope.IgnoredCells(draft, taskById, manual, manual, days)
+            .Where(c => Reported(c.ForecastTaskId)));
+        if (ignored.Count > 0 || manual.Count > 0)
             plan = new ForecastFillPlan(
-                plan.Cells.Where(c => !ignored.Contains(c.Task.Id)).ToList(),
+                plan.Cells.Where(c => !ignored.Contains(c.Task.Id) && !manual.Contains(c.Task.Id)).ToList(),
                 plan.Rejected.Where(r => !ignored.Contains(r.ForecastTaskId)).ToList());
         if (days is { Count: > 0 } dayScope)
             plan = new ForecastFillPlan(
@@ -72,9 +76,11 @@ public sealed class ForecastTimesheetWriter(
         if (reportable.Count == 0)
         {
             if (report.Cells.Count == 0)
-                report.Warnings.Add(report.IgnoredCells.Count > 0
-                    ? "Toutes les heures à saisir sont sur des tâches ignorées pour cette soumission : rien n'est envoyé à Forecast."
-                    : "Aucune heure à saisir dans ce brouillon.");
+                report.Warnings.Add(report.ManualCells.Count > 0
+                    ? "Les heures restantes sont du temps interne, à saisir à la main dans Forecast : rien n'est envoyé par l'application."
+                    : report.IgnoredCells.Count > 0
+                        ? "Toutes les heures à saisir sont sur des tâches ignorées pour cette soumission : rien n'est envoyé à Forecast."
+                        : "Aucune heure à saisir dans ce brouillon.");
             return report;
         }
 

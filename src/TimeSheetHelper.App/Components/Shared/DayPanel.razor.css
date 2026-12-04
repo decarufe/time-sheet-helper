@@ -42,6 +42,37 @@
   font-size: 0.85rem;
   color: var(--muted);
 }
+.dp-manual {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius);
+}
+.dp-manual h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.95rem;
+}
+.dp-manual ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.dp-manual li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 4px 0;
+}
+.dp-manual li .task {
+  font-weight: 600;
+}
+.dp-manual li .note {
+  margin-top: 0;
+}
 .dp-actions {
   display: flex;
   gap: 8px;

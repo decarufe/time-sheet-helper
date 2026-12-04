@@ -530,7 +530,8 @@ public sealed class DaySubmissionService(
     {
         var held = new Dictionary<int, decimal>();
         var groups = new HashSet<int>();
-        foreach (var cell in plan.Cells.Where(c => c.Operation != CellOperation.Create && c.State != CellState.Ignored && c.ForecastHours is > 0))
+        foreach (var cell in plan.Cells.Where(c => c.Operation != CellOperation.Create
+                     && c.State is not (CellState.Ignored or CellState.ManualToEnter or CellState.ManualEntered) && c.ForecastHours is > 0))
         {
             if (cell.AmbiguousGroup is { } group && !groups.Add(group))
                 continue;
@@ -717,6 +718,7 @@ public sealed class DaySubmissionService(
         DayGate.ReadForecastFirst => "Lecture de Forecast incomplète : relisez Forecast avant d'envoyer.",
         DayGate.ResolveConflicts => "Des conflits ou des cellules bloquées sont à régler d'abord.",
         DayGate.InProgress => "Un envoi de ce jour est déjà en cours.",
+        DayGate.ManualPending => "Temps interne à saisir à la main dans Forecast (le serveur Forecast ne peut pas l'écrire), puis relire Forecast.",
         _ => "Prêt à envoyer.",
     };
 }

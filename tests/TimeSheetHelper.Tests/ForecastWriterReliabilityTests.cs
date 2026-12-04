@@ -499,6 +499,42 @@ public sealed class ForecastWriterReliabilityTests : IDisposable
     }
 
     [Fact]
+    public async Task Internal_time_is_left_for_a_manual_entry_and_never_looked_up_nor_written()
+    {
+        var sport = new ForecastTask { ExternalId = "Internal Time/Sport", ProjectName = "Internal Time", TaskName = "Sport" };
+        using (var db = CreateDb())
+        {
+            db.ForecastTasks.Add(sport);
+            db.SaveChanges();
+        }
+
+        var report = await Writer().FillWeekAsync(Draft(Entry(_dev, 0, 1m), Entry(sport, 0, 1m, "Sport")), ForecastSubmitMode.Fill);
+
+        var manual = Assert.Single(report.ManualCells);
+        Assert.Equal((sport.Id, Monday, 1m), (manual.ForecastTaskId, manual.Date, manual.Hours));
+        Assert.DoesNotContain(report.Cells, c => c.ForecastTaskId == sport.Id);
+        Assert.Equal(ForecastCellStatus.Ok, Cell(report, _dev, 0).Status);
+        Assert.Single(_server.Creates); // the dev hour only
+    }
+
+    [Fact]
+    public async Task A_draft_of_internal_time_only_writes_nothing_and_says_why()
+    {
+        var sport = new ForecastTask { ExternalId = "Internal Time/Sport", ProjectName = "Internal Time", TaskName = "Sport" };
+        using (var db = CreateDb())
+        {
+            db.ForecastTasks.Add(sport);
+            db.SaveChanges();
+        }
+
+        var report = await Writer().FillWeekAsync(Draft(Entry(sport, 0, 1m)), ForecastSubmitMode.Fill);
+
+        Assert.Empty(report.Cells);
+        Assert.Empty(_server.Creates);
+        Assert.Contains(report.Warnings, w => w.Contains("à la main", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_report_with_an_approved_day_a_conflict_and_idle_time_gives_the_gaps_the_page_shows()
     {
         _server.Entries.Add((FakeForecastClient.DevProject, Monday, 30, FakeForecastClient.MyId));

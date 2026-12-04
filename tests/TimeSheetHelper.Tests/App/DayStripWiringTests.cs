@@ -75,6 +75,16 @@ public sealed class DayStripWiringTests
     }
 
     [Fact]
+    public void DayPanel_ListsTheInternalTimeToEnterByHand_WithItsNotesToCopy()
+    {
+        var panel = Component("DayPanel");
+
+        Assert.Contains("DayStateLabels.ManualEntries(Plan)", panel);
+        Assert.Contains("À saisir à la main dans Forecast", panel);
+        Assert.Contains("navigator.clipboard.writeText", panel);
+    }
+
+    [Fact]
     public void G9_SendReadyBar_ListsTheDaysItWillNotSend_WithTheirReason()
     {
         var bar = Component("SendReadyBar");

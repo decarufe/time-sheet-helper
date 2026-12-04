@@ -14,6 +14,15 @@ public sealed record DayAction(string Label, bool Enabled, bool NeedsConfirmatio
 /// <summary>One day of the strip: its state and its hours (<see cref="Hours"/> null when unknown).</summary>
 public sealed record DayCard(DateOnly Date, StateLabel State, decimal? Hours, decimal? TargetHours, bool IsToday);
 
+/// <summary>One line to enter by hand in Forecast's non-project time: the category, the hours, the notes to copy.</summary>
+public sealed record ManualEntryLine(string Category, decimal Hours, string? Notes);
+
+/// <summary>The internal time of a day left to enter by hand (<see cref="Help"/> null when there is none).</summary>
+public sealed record ManualEntryList(IReadOnlyList<ManualEntryLine> Lines, string? Help)
+{
+    public static ManualEntryList None { get; } = new([], null);
+}
+
 /// <summary>One option of the conflict chooser; <see cref="UnavailableReason"/> is set when the option is shown disabled.</summary>
 public sealed record ResolutionOption(ConflictResolution Value, string Label, string Description, bool Destructive, string? UnavailableReason)
 {
@@ -43,6 +52,9 @@ public static class DayStateLabels
     /// <summary>A day never attempted whose hours are all on tasks left out of the send (« Ne pas envoyer »).</summary>
     public static readonly StateLabel NothingToSend = new("Rien à envoyer", "minus", "neutral");
 
+    /// <summary>A day whose internal time (entered by hand) is not yet in Forecast, whatever was sent.</summary>
+    public static readonly StateLabel InternalTimeToEnter = new("Temps interne à saisir", "edit", "warn");
+
     /// <summary>A cell of a day whose reading of Forecast was incomplete: nothing was compared nor attempted.</summary>
     public static readonly StateLabel NotCompared = new("Non comparé — relire Forecast", "warn", "warn");
 
@@ -59,6 +71,8 @@ public static class DayStateLabels
         CellState.Conflict => new("Conflit — Forecast modifié ailleurs", "warn", "danger"),
         CellState.Ignored => new("Ignoré (Ne pas envoyer)", "minus", "neutral"),
         CellState.NotAttempted => new("Non tenté (envoi interrompu)", "clock", "warn"),
+        CellState.ManualToEnter => new("À saisir à la main dans Forecast", "edit", "warn"),
+        CellState.ManualEntered => new("Saisi à la main dans Forecast", "check", "info"),
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
     };
 
@@ -86,6 +100,8 @@ public static class DayStateLabels
     {
         if (plan.Gate == DayGate.ReadForecastFirst)
             return ToReread;
+        if (plan.Gate == DayGate.ManualPending)
+            return InternalTimeToEnter;
         var withHours = plan.Cells.Where(c => c.DraftHours > 0).ToList();
         if (plan.Status == DayStatus.NotAttempted && withHours.Count > 0 && withHours.All(c => c.State == CellState.Ignored))
             return NothingToSend;
@@ -113,6 +129,8 @@ public static class DayStateLabels
         DayGate.NothingNew => new("Rien de nouveau à envoyer", false, false, false,
             "Forecast contient déjà ces heures : rien n'est écrit, aucun doublon."),
         DayGate.ResolveConflicts => new("Écart à résoudre", false, false, false, "Choisissez comment traiter chaque conflit."),
+        DayGate.ManualPending => new("Temps interne à saisir", false, false, false,
+            "Le temps interne se saisit à la main dans Forecast (le serveur Forecast ne peut pas l'écrire) ; relisez Forecast ensuite."),
         DayGate.ReadForecastFirst => new("Relire Forecast d'abord", true, false, true,
             "La lecture de Forecast était incomplète : rien ne sera écrit avant une lecture complète."),
         _ => throw new ArgumentOutOfRangeException(nameof(gate), gate, null),
@@ -228,6 +246,8 @@ public static class DayStateLabels
                 : $"Forecast {Hours(f)} ≠ brouillon {Hours(cell.DraftHours)} : cellule non modifiée.",
             CellState.Ignored => "Exclue de l'envoi pour la semaine.",
             CellState.NotAttempted => "Sera écrite au rejeu.",
+            CellState.ManualToEnter => $"{Hours(cell.DraftHours)} à saisir à la main dans Forecast (temps interne : le serveur Forecast ne peut pas l'écrire).",
+            CellState.ManualEntered => $"Forecast contient {Hours(f)} de temps interne ce jour : rien à saisir.",
             _ => "",
         };
     }
@@ -245,15 +265,47 @@ public static class DayStateLabels
         };
     }
 
-    /// <summary>« 2 à écrire · 1 déjà dans Forecast · 1 ignorée · 0 non envoyée ».</summary>
+    /// <summary>« 2 à écrire · 1 déjà dans Forecast · 1 ignorée · (1 à saisir à la main ·) 0 non envoyée ».</summary>
     public static string Summary(DayPlan plan)
     {
         var write = plan.Cells.Count(c => c.Operation != CellOperation.None);
-        var same = plan.Cells.Count(c => c.State == CellState.Unchanged);
+        var same = plan.Cells.Count(c => c.State is CellState.Unchanged or CellState.ManualEntered);
         var ignored = plan.Cells.Count(c => c.State == CellState.Ignored);
-        var notSent = plan.Cells.Count(c => c.Operation == CellOperation.None && c.State is not (CellState.Unchanged or CellState.Ignored));
+        var manual = plan.Cells.Count(c => c.State == CellState.ManualToEnter);
+        var notSent = plan.Cells.Count(c => c.Operation == CellOperation.None
+            && c.State is not (CellState.Unchanged or CellState.Ignored or CellState.ManualToEnter or CellState.ManualEntered));
         return $"{write} à écrire · {same} déjà dans Forecast · {ignored} {Plural(ignored, "ignorée", "ignorées")} · "
+            + (manual > 0 ? $"{manual} à saisir à la main · " : "")
             + $"{notSent} {Plural(notSent, "non envoyée", "non envoyées")}";
+    }
+
+    /// <summary>
+    /// The internal time of the day to enter by hand in Forecast (the MCP server cannot write it): one line per category, with the notes of
+    /// the draft to copy. Forecast does not say which category its registrations without project belong to, so what it holds is told for the day.
+    /// </summary>
+    public static ManualEntryList ManualEntries(DayPlan plan)
+    {
+        var toEnter = plan.Cells.Where(c => c.State == CellState.ManualToEnter).ToList();
+        if (toEnter.Count == 0)
+            return ManualEntryList.None;
+
+        var lines = toEnter
+            .Select(c => new ManualEntryLine(Category(c.TaskDisplayName), c.DraftHours, c.Notes))
+            .OrderBy(l => l.Category, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        var draft = toEnter.Sum(c => c.DraftHours);
+        var held = toEnter[0].ForecastHours ?? 0m;
+        var help = held > 0
+            ? $"Forecast contient déjà {Hours(held)} de temps interne ce jour sur les {Hours(draft)} du brouillon : saisissez ce qui manque, puis « Relire Forecast »."
+            : $"{Hours(draft)} de temps interne à saisir à la main dans Forecast (temps non-projet), puis « Relire Forecast ».";
+        return new ManualEntryList(lines, help);
+    }
+
+    /// <summary>« Internal Time / Sport / Bénévolat » → « Sport / Bénévolat »: the category of non-project time, without its project.</summary>
+    private static string Category(string displayName)
+    {
+        var separator = displayName.IndexOf(" / ", StringComparison.Ordinal);
+        return separator < 0 ? displayName : displayName[(separator + 3)..];
     }
 
     /// <summary>What a send will do, for the confirmation: « 2 créations, 1 modification, 1 retrait ».</summary>

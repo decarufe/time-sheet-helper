@@ -34,7 +34,9 @@
         <ul>
             @foreach (var (date, plan) in ReadyDays)
             {
-                <li>@DayStateLabels.ShortDay(date) — @DayStateLabels.Operations(plan, NoChoices)</li>
+                var manual = DayStateLabels.ManualEntries(plan);
+                <li>@DayStateLabels.ShortDay(date) — @DayStateLabels.Operations(plan, NoChoices)@(manual.Lines.Count > 0
+                        ? $" ; {DayStateLabels.Hours(manual.Lines.Sum(l => l.Hours))} de temps interne restent à saisir à la main" : "")</li>
             }
         </ul>
         @if (OtherDays.Count > 0)

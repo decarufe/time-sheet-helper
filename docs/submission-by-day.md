@@ -23,8 +23,20 @@ Page **Soumettre** (Alt+3), section « Soumission jour par jour ». Chaque jour 
 | Écart à résoudre | Forecast a été modifié ailleurs | Choisir un traitement par conflit |
 | Erreur d'envoi | L'envoi a échoué | Vérifier le jour puis relancer |
 | À relire | La lecture de Forecast était incomplète | Relire Forecast d'abord (rien n'est écrit) |
+| Temps interne à saisir | Les heures de projet sont dans Forecast, mais du temps interne reste à saisir à la main | Saisir le temps interne dans Forecast, puis relire Forecast |
 
 Un état n'est jamais porté par la couleur seule : chaque état a un libellé et une icône.
+
+## Temps interne (« Internal Time »)
+
+Le temps interne de Forecast n'a ni projet ni tâche : Forecast le liste comme « Non-project time ». Le serveur MCP de Forecast ne peut pas l'écrire (`plan_time_registration_create` exige un projet ou une tâche, `plan_time_registration_update` refuse le temps non-projet). L'application reconnaît donc une tâche de temps interne (projet « Internal Time », sans code de projet ni numéro T) et :
+
+- ne l'envoie jamais. Ce n'est pas une erreur, et les heures de projet du même jour partent normalement ;
+- montre dans le panneau du jour un bloc « À saisir à la main dans Forecast », avec une ligne par catégorie (heures, notes du brouillon, bouton « Copier la note ») ;
+- compare le temps interne **en groupe** aux saisies sans projet du jour, parce que Forecast ne dit pas à quelle catégorie elles appartiennent. Quand Forecast contient au moins les heures du brouillon, les cellules passent à « Saisi à la main dans Forecast » et le jour à « Envoyé » ;
+- ne compte pas le temps interne dans l'empreinte du jour, et ne retente jamais en boucle un jour qui n'a que du temps interne à saisir.
+
+Une tâche interne marquée « Exclue de la soumission » reste simplement ignorée.
 
 ## Résoudre un conflit
 
@@ -37,7 +49,7 @@ Pour chaque cellule en conflit, quatre choix. Les choix indisponibles restent vi
 
 Compléter et Retirer modifient Forecast : une confirmation est demandée, et la modification est faite à l'envoi suivant du jour, après une nouvelle lecture de Forecast. Si Forecast ne permet pas de savoir à quelle tâche appartiennent des heures, aucun choix d'écriture n'est offert : modifiez-les dans Forecast.
 
-## Garanties (G1 à G12)
+## Garanties (G1 à G13)
 
 | # | Garantie | Tests |
 |---|---|---|
@@ -53,6 +65,7 @@ Compléter et Retirer modifient Forecast : une confirmation est demandée, et la
 | G10 | Empreinte du jour stable (ordre, culture) et sensible aux heures, tâches et jour | `DayFingerprintTests.G10_*` |
 | G11 | Une semaine déjà envoyée n'est jamais reproposée comme nouvelle après migration | `DaySubmissionMigrationTests.G11_*`, `Idempotence G11_*` |
 | G12 | Le journal ne contient ni secret, ni jeton, ni corps de courriel | Contrat de conception (voir ci-dessous) ; pas de test nommé G12 |
+| G13 | Le temps interne n'est jamais écrit par le serveur MCP ; il est reconnu une fois saisi à la main | `DayPlannerInternalTimeTests`, `InternalTimeSubmissionTests`, `ForecastWriterReliabilityTests.Internal_time_*` |
 
 Tests dans `tests\TimeSheetHelper.Tests` : `dotnet test tests\TimeSheetHelper.Tests`.
 

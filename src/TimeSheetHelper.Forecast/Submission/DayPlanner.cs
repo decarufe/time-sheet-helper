@@ -6,7 +6,7 @@ namespace TimeSheetHelper.Forecast.Submission;
 /// <summary>
 /// State of one (task, day) cell. D = hours of the draft, F = hours read in Forecast, S = <see cref="DaySubmissionCell.SentHours"/>.
 /// Equal = within <see cref="ForecastFillPlanner.Tolerance"/>. Evaluated in this order:
-/// Ignored &gt; NotAttempted &gt; Deleted &gt; Unchanged &gt; New &gt; Modified &gt; Conflict.
+/// Ignored &gt; NotAttempted &gt; ManualToEnter/ManualEntered &gt; Deleted &gt; Unchanged &gt; New &gt; Modified &gt; Conflict.
 /// </summary>
 public enum CellState
 {
@@ -30,6 +30,12 @@ public enum CellState
 
     /// <summary>The send stopped before this cell, or Forecast could not be read whole (G4).</summary>
     NotAttempted,
+
+    /// <summary>Internal time (no project, no task number): to enter by hand in Forecast, never written by the application.</summary>
+    ManualToEnter,
+
+    /// <summary>Internal time that Forecast already holds (registrations without project of the day, compared as a group).</summary>
+    ManualEntered,
 }
 
 /// <summary>Operation planned for a cell.</summary>
@@ -46,10 +52,11 @@ public sealed record CellPlan(
     CellOperation Operation,
     IReadOnlyList<ConflictResolution> AllowedResolutions,
     string? BlockedReason,
-    int? AmbiguousGroup = null);
+    int? AmbiguousGroup = null,
+    string? Notes = null);
 
 /// <summary>What the send button of a day offers (labels: contracts §3.2).</summary>
-public enum DayGate { NothingToSend, NothingNew, ReadForecastFirst, ResolveConflicts, Send, SendChanges, Resume, InProgress }
+public enum DayGate { NothingToSend, NothingNew, ReadForecastFirst, ResolveConflicts, Send, SendChanges, Resume, InProgress, ManualPending }
 
 public sealed record DayPlan(
     DateOnly WeekStart,
@@ -106,20 +113,32 @@ public static class DayPlanner
         var sent = (previous?.Cells ?? []).GroupBy(c => c.ForecastTaskId).ToDictionary(g => g.Key, g => g.First());
         var ids = draft.Keys.Union(sent.Keys).ToList();
 
+        // Internal time cannot be written: its cells are entered by hand and compared as a group with the registrations without project.
+        var manualIds = draft.Keys
+            .Where(id => !ignoredTaskIds.Contains(id) && tasks.TryGetValue(id, out var t) && InternalTime.Is(t))
+            .ToHashSet();
+
         var dayEntries = forecast.Entries.Where(e => e.Date == date).ToList();
+        var nonProject = dayEntries.Where(InternalTime.IsNonProject).ToList();
+        var manual = new ManualGroup(
+            manualIds,
+            manualIds.Sum(id => draft[id]),
+            nonProject.Count > 0 ? nonProject.Sum(e => e.Hours) : null,
+            manualIds.ToDictionary(id => id, id => NotesOf(draftEntries.Where(e => e.Date == date && e.ForecastTaskId == id))));
+
         var complete = forecast.IsComplete;
         var attribution = complete
-            ? Attribute(dayEntries, ids.Where(id => !ignoredTaskIds.Contains(id)).ToList(), draft, sent.Values, tasks)
+            ? Attribute(dayEntries.Except(nonProject).ToList(), ids.Where(id => !ignoredTaskIds.Contains(id) && !manualIds.Contains(id)).ToList(), draft, sent.Values, tasks)
             : Attribution.Empty;
 
         var cells = ids
-            .Select(id => PlanCell(id, date, draft, sent, ignoredTaskIds, tasks, capabilities, forecast, attribution))
+            .Select(id => PlanCell(id, date, draft, sent, ignoredTaskIds, tasks, capabilities, forecast, attribution, manual))
             .OrderBy(c => c.TaskDisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(c => c.ForecastTaskId)
             .ToList();
 
         var currentFingerprint = DayFingerprint.Compute(date,
-            draft.Where(c => !ignoredTaskIds.Contains(c.Key)).Select(c => (c.Key, c.Value)));
+            draft.Where(c => !ignoredTaskIds.Contains(c.Key) && !manualIds.Contains(c.Key)).Select(c => (c.Key, c.Value)));
         var previousStatus = Normalize(previous);
         var status = StatusOf(previousStatus, complete, cells);
         var gate = GateOf(previousStatus, complete, cells);
@@ -130,7 +149,7 @@ public static class DayPlanner
     private static CellPlan PlanCell(
         int id, DateOnly date, Dictionary<int, decimal> draft, Dictionary<int, DaySubmissionCell> sent, IReadOnlySet<int> ignored,
         IReadOnlyDictionary<int, ForecastTask> tasks, ForecastCapabilities capabilities, ForecastDayRead forecast,
-        Attribution attribution)
+        Attribution attribution, ManualGroup manual)
     {
         var d = draft.GetValueOrDefault(id);
         decimal? s = sent.TryGetValue(id, out var sentCell) ? sentCell.SentHours : null;
@@ -150,6 +169,10 @@ public static class DayPlanner
             return Cell(CellState.NotAttempted, CellOperation.None,
                 "Lecture de Forecast incomplète : cellule non comparée, rien n'est écrit. Relisez Forecast."
                 + (forecast.Detail is { } detail ? $" (Détail : {detail})" : ""));
+
+        if (manual.TaskIds.Contains(id))
+            return Cell(manual.IsEntered ? CellState.ManualEntered : CellState.ManualToEnter, CellOperation.None, forecastHours: manual.ForecastHours)
+                with { Notes = manual.Notes[id] };
 
         if (attribution.Ambiguous.TryGetValue(id, out var ambiguous))
             return Cell(CellState.Conflict, CellOperation.None,
@@ -259,10 +282,29 @@ public static class DayPlanner
         if (cells.Any(c => c.BlockedReason is not null && c.State != CellState.Ignored))
             return DayGate.ResolveConflicts;
 
+        if (cells.Any(c => c.State == CellState.ManualToEnter))
+            return DayGate.ManualPending;
+
         return cells.Any(c => c.State != CellState.Ignored) ? DayGate.NothingNew : DayGate.NothingToSend;
     }
 
+    /// <summary>The notes of the draft entries, trimmed and without repeats: « Course ; Yoga ».</summary>
+    private static string? NotesOf(IEnumerable<TimesheetEntry> entries)
+    {
+        var notes = entries.Select(e => e.Notes?.Trim()).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+        return notes.Count == 0 ? null : string.Join(" ; ", notes);
+    }
+
     private static bool Equal(decimal a, decimal b) => Math.Abs(a - b) <= ForecastFillPlanner.Tolerance;
+
+    /// <summary>
+    /// The internal time cells of the day. Forecast does not say which category a registration without project belongs to, so they are
+    /// compared as a group: entered when Forecast holds at least the hours of the draft.
+    /// </summary>
+    private sealed record ManualGroup(IReadOnlySet<int> TaskIds, decimal DraftHours, decimal? ForecastHours, IReadOnlyDictionary<int, string?> Notes)
+    {
+        public bool IsEntered => ForecastHours is { } f && f >= DraftHours - ForecastFillPlanner.Tolerance;
+    }
 
     private sealed record AttributedCell(decimal Hours, IReadOnlyList<ForecastRemoteEntry> Entries)
     {
