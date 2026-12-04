@@ -1,0 +1,169 @@
+@page "/notifications"
+@rendermode InteractiveServer
+@implements IDisposable
+@using Microsoft.Extensions.Options
+@using TimeSheetHelper.App.Components.Shared
+@using TimeSheetHelper.App.Services
+@inject IOptionsMonitor<WorkPromptOptions> Options
+@inject UserSettingsFile Settings
+@inject WorkPromptService WorkPrompts
+
+<PageTitle>Notifications — Time Sheet Helper</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Notifications" />
+
+    <section class="card" aria-labelledby="wp-title">
+        <h2 id="wp-title">« Sur quoi travaillez-vous ? »</h2>
+        <p class="muted">
+            Une petite fenêtre près de la zone de notification vous demande ce que vous faites. Votre réponse devient le
+            commentaire des créneaux de la période, pour vous aider à compléter la feuille de temps.
+        </p>
+        <p class="summary" role="status">@WorkPromptSettingsForm.Summary(Options.CurrentValue)</p>
+
+        @if (skipped)
+        {
+            <div class="skipped" role="status">
+                <span>Vous avez répondu « Pas aujourd'hui » : plus de question jusqu'à demain.</span>
+                <button type="button" @onclick="ResumeToday">Réactiver aujourd'hui</button>
+            </div>
+        }
+
+        <div class="field inline">
+            <input id="wp-enabled" type="checkbox" checked="@form.Enabled" @onchange="e => form.Enabled = (bool)e.Value!" />
+            <label for="wp-enabled">Poser la question</label>
+        </div>
+
+        <fieldset disabled="@(!form.Enabled)">
+            <legend>Fréquence</legend>
+            <div class="field inline">
+                <input id="wp-auto" type="radio" name="wp-frequency" checked="@(form.Frequency == WorkPromptFrequency.Auto)"
+                       @onchange="() => form.Frequency = WorkPromptFrequency.Auto" />
+                <label for="wp-auto">Automatique</label>
+            </div>
+            <p class="hint">Seulement quand l'application ne sait pas sur quoi vous travaillez (activité partagée entre plusieurs tâches).</p>
+            <div class="field inline">
+                <input id="wp-fixed" type="radio" name="wp-frequency" checked="@(form.Frequency == WorkPromptFrequency.Fixed)"
+                       @onchange="() => form.Frequency = WorkPromptFrequency.Fixed" />
+                <label for="wp-fixed">Fixe, toutes les</label>
+                <input id="wp-minutes" type="number" min="@WorkPromptSettingsForm.MinFixedMinutes" max="@WorkPromptSettingsForm.MaxFixedMinutes" step="5"
+                       value="@form.FixedMinutes" disabled="@(form.Frequency != WorkPromptFrequency.Fixed)" aria-label="Période en minutes"
+                       @oninput="e => form.FixedMinutes = int.TryParse(e.Value?.ToString(), out var m) ? m : null" />
+                <span>minutes</span>
+            </div>
+            <p class="hint">Même quand l'activité est claire. Jamais pendant une réunion ou une absence.</p>
+        </fieldset>
+
+        <fieldset disabled="@(!form.Enabled)">
+            <legend>Heures actives</legend>
+            <p class="hint lead">La question n'est posée que pendant ces heures, et ne porte jamais sur une période qui les précède.</p>
+            <table class="hours">
+                <thead>
+                    <tr>
+                        <th scope="col">Jour</th>
+                        <th scope="col">Début</th>
+                        <th scope="col">Fin</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in form.Days)
+                    {
+                        var id = "wp-day-" + row.Day;
+                        <tr class="@(row.Enabled ? null : "off")">
+                            <td>
+                                <input id="@id" type="checkbox" checked="@row.Enabled" @onchange="e => row.Enabled = (bool)e.Value!" />
+                                <label for="@id">@row.Label</label>
+                            </td>
+                            <td>
+                                <input type="time" step="900" value="@Time(row.Start)" disabled="@(!row.Enabled)" aria-label="@($"{row.Label}, début")"
+                                       @onchange="e => row.Start = ParseTime(e.Value)" />
+                            </td>
+                            <td>
+                                <input type="time" step="900" value="@Time(row.End)" disabled="@(!row.Enabled)" aria-label="@($"{row.Label}, fin")"
+                                       @onchange="e => row.End = ParseTime(e.Value)" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </fieldset>
+
+        @if (form.Validate() is { Count: > 0 } errors)
+        {
+            <ul class="errors" role="alert">
+                @foreach (var error in errors)
+                {
+                    <li>@error</li>
+                }
+            </ul>
+        }
+
+        <div class="actions">
+            <button type="button" class="primary" disabled="@(state.Busy || !CanSave)" @onclick="SaveAsync">Enregistrer</button>
+            <button type="button" disabled="@(state.Busy || !HasChanges)" @onclick="Reset">Annuler les modifications</button>
+        </div>
+        <OpStatus State="@state" />
+    </section>
+</div>
+
+@code {
+    private WorkPromptSettingsForm form = null!;
+    private WorkPromptSettingsForm saved = null!;
+    private OpState state = OpState.Idle;
+    private bool skipped;
+
+    private bool HasChanges => !form.SameAs(saved);
+
+    private bool CanSave => HasChanges && form.Validate().Count == 0;
+
+    protected override void OnInitialized()
+    {
+        Reset();
+        skipped = WorkPrompts.IsSkippedToday;
+        WorkPrompts.StateChanged += OnStateChanged;
+    }
+
+    private void Reset()
+    {
+        saved = WorkPromptSettingsForm.From(Options.CurrentValue);
+        form = WorkPromptSettingsForm.From(Options.CurrentValue);
+        state = OpState.Idle;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!CanSave)
+            return;
+        state = new OpState(true, "Enregistrement…", null);
+        try
+        {
+            await Settings.SaveSectionAsync(WorkPromptOptions.SectionName, form.ToJson());
+            saved = WorkPromptSettingsForm.From(Options.CurrentValue);
+            form = WorkPromptSettingsForm.From(Options.CurrentValue);
+            state = new OpState(false, "Réglages enregistrés : ils s'appliquent dès maintenant.", null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            state = new OpState(false, null, "Impossible d'enregistrer les réglages : " + ex.Message);
+        }
+    }
+
+    private void ResumeToday()
+    {
+        WorkPrompts.ResumeToday();
+        skipped = WorkPrompts.IsSkippedToday;
+    }
+
+    private void OnStateChanged() => _ = InvokeAsync(() =>
+    {
+        skipped = WorkPrompts.IsSkippedToday;
+        StateHasChanged();
+    });
+
+    private static string? Time(TimeOnly? time) => time?.ToString("HH:mm");
+
+    private static TimeOnly? ParseTime(object? value) =>
+        TimeOnly.TryParse(value?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var time) ? time : null;
+
+    public void Dispose() => WorkPrompts.StateChanged -= OnStateChanged;
+}

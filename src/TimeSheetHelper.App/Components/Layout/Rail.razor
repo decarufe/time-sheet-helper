@@ -25,12 +25,12 @@
 </nav>
 
 @code {
-    /// <summary>The four rail sections; the seven destinations stay reachable from the panel and Alt+1..7.</summary>
+    /// <summary>The four rail sections; the eight destinations stay reachable from the panel and Alt+1..8.</summary>
     internal static readonly IReadOnlyList<SectionLink> Sections =
     [
         new(NavSection.Time, "Ma semaine", "Temps", "semaine", "Ma semaine (Alt+1, Alt+2)"),
         new(NavSection.Sending, "Soumettre", "Envoi", "soumettre", "Soumettre (Alt+3)"),
-        new(NavSection.Configuration, "Configuration", "Config", "regles", "Configuration (Alt+4 à Alt+6)"),
+        new(NavSection.Configuration, "Configuration", "Config", "regles", "Configuration (Alt+4 à Alt+6, Alt+8)"),
         new(NavSection.Advanced, "Avancé", "Avancé", "activite", "Avancé (Alt+7)"),
     ];
 
