@@ -10,6 +10,7 @@
 @using TimeSheetHelper.Engine.Allocation
 @using TimeSheetHelper.Engine.Learning
 @using TimeSheetHelper.Engine.Proposals
+@using TimeSheetHelper.Forecast
 @using TimeSheetHelper.Storage
 @inject WeekService Weeks
 @inject GroupAssignmentService Assignments
@@ -18,6 +19,8 @@
 @inject NavigationManager Nav
 @inject ShellState Shell
 @inject INavSummaryService NavSummaries
+@inject IInternalTimeRegistrar InternalTimeApi
+@inject IJSRuntime JS
 @inject ILogger<Week> Logger
 
 <PageTitle>Semaine — Time Sheet Helper</PageTitle>
@@ -80,9 +83,9 @@
                         <th scope="col" class="num total-col">Total</th>
                     </tr>
                 </thead>
-                <tbody>
-                    @if (rows.Count == 0)
-                    {
+                @if (rows.Count == 0)
+                {
+                    <tbody>
                         <tr>
                             <td colspan="9" class="empty-row">
                                 @if (IsSubmitted)
@@ -99,40 +102,50 @@
                                 }
                             </td>
                         </tr>
-                    }
-                    @foreach (var row in rows)
-                    {
-                        <tr style="@TimesheetUi.TaskStyle(row.TaskId)">
-                            <th scope="row" class="task-col">
-                                <span class="task-label">
-                                    <span class="swatch" aria-hidden="true"></span>
-                                    <span class="task-name" title="@TaskTip(row.TaskId)">@row.Name</span>
-                                </span>
-                            </th>
-                            @foreach (var day in days)
-                            {
-                                var cell = row.Cells.GetValueOrDefault(day);
-                                <td class="num cell @CellClass(cell) @(IsToday(day) ? "today" : null)">
-                                    @if (cell is { Hours: > 0 })
-                                    {
-                                        <a href="@DayHref(day)" title="@CellTitle(row, day, cell)">
-                                            @TimesheetUi.Hours(cell.Hours)
-                                            @if (cell.Confidence is < TimesheetUi.LowConfidence)
-                                            {
-                                                <span class="flag-icon" aria-hidden="true">!</span>
-                                            }
-                                        </a>
-                                    }
-                                    else
-                                    {
-                                        <span class="zero" aria-label="0">·</span>
-                                    }
-                                </td>
-                            }
-                            <td class="num total-col">@TimesheetUi.Hours(row.Total)</td>
+                    </tbody>
+                }
+                @foreach (var (label, groupRows) in RowGroups())
+                {
+                    <tbody class="row-group">
+                        <tr class="group-row">
+                            <th scope="rowgroup" colspan="8" class="task-col">@label</th>
+                            <td class="num total-col">@TimesheetUi.Hours(groupRows.Sum(r => r.Total))</td>
                         </tr>
-                    }
-                </tbody>
+                        @foreach (var row in groupRows)
+                        {
+                            <tr style="@TimesheetUi.TaskStyle(row.TaskId)">
+                                <th scope="row" class="task-col">
+                                    <span class="task-label">
+                                        <span class="swatch" aria-hidden="true"></span>
+                                        <span class="task-name" title="@TaskTip(row.TaskId)">@row.Name</span>
+                                    </span>
+                                </th>
+                                @foreach (var day in days)
+                                {
+                                    var cell = row.Cells.GetValueOrDefault(day);
+                                    <td class="num cell @CellClass(cell) @(IsToday(day) ? "today" : null)">
+                                        @if (cell is { Hours: > 0 })
+                                        {
+                                            <button type="button" class="cell-copy" title="@WeekGridLabels.CellTooltip(cell.Notes)"
+                                                    aria-label="@CellAriaLabel(row, day, cell)" @onclick="() => CopyNotesAsync(cell.Notes)">
+                                                @TimesheetUi.Hours(cell.Hours)
+                                                @if (cell.Confidence is < TimesheetUi.LowConfidence)
+                                                {
+                                                    <span class="flag-icon" aria-hidden="true">!</span>
+                                                }
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <span class="zero" aria-label="0">·</span>
+                                        }
+                                    </td>
+                                }
+                                <td class="num total-col">@TimesheetUi.Hours(row.Total)</td>
+                            </tr>
+                        }
+                    </tbody>
+                }
                 <tfoot>
                     @if (!IsSubmitted && proposal.UnclassifiedHours > 0)
                     {
@@ -331,7 +344,8 @@
 @code {
     private sealed record Cell(decimal Hours, double? Confidence, string? Notes = null);
 
-    private sealed record Row(int TaskId, string Name, IReadOnlyDictionary<DateOnly, Cell> Cells, decimal Total);
+    /// <param name="Manual">Internal time the application does not write: entered by hand in Forecast (<see cref="WeekGridLabels.IsManualEntry"/>).</param>
+    private sealed record Row(int TaskId, string Name, IReadOnlyDictionary<DateOnly, Cell> Cells, decimal Total, bool Manual);
 
     private RenderFragment MetaView(Engine.Classification.ActivityGroup metadata) => @<dl class="meta">
         @if (metadata.Sources.Count > 0)
@@ -460,13 +474,13 @@
             .Select(g =>
             {
                 var cells = g.ToDictionary(x => x.Date, x => new Cell(x.Hours, AverageConfidence(week, x.Date, g.Key), x.Notes));
-                return new Row(g.Key, TaskName(week, g.Key), cells, g.Sum(x => x.Hours));
+                return new Row(g.Key, TaskName(week, g.Key), cells, g.Sum(x => x.Hours), IsManual(week, g.Key));
             })
             .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
 
-    private static List<Row> RowsFromDraft(Core.Timesheets.TimesheetDraft draft, WeekProposal week) =>
+    private List<Row> RowsFromDraft(Core.Timesheets.TimesheetDraft draft, WeekProposal week) =>
         draft.Entries
             .Where(e => e.Hours > 0)
             .GroupBy(e => e.ForecastTaskId)
@@ -474,9 +488,24 @@
                 g.Key,
                 TaskName(week, g.Key),
                 g.GroupBy(e => e.Date).ToDictionary(d => d.Key, d => new Cell(d.Sum(e => e.Hours), null, d.Select(e => e.Notes).FirstOrDefault(n => !string.IsNullOrEmpty(n)))),
-                g.Sum(e => e.Hours)))
+                g.Sum(e => e.Hours),
+                IsManual(week, g.Key)))
             .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+
+    private bool IsManual(WeekProposal week, int taskId) =>
+        WeekGridLabels.IsManualEntry(week.Tasks.GetValueOrDefault(taskId), InternalTimeApi.IsAvailable);
+
+    /// <summary>The task lines in two groups, the empty ones left out: what the application sends to Forecast, then what is entered by hand.</summary>
+    private IEnumerable<(string Label, List<Row> Rows)> RowGroups()
+    {
+        var sent = rows.Where(r => !r.Manual).ToList();
+        if (sent.Count > 0)
+            yield return (WeekGridLabels.SentGroup, sent);
+        var manual = rows.Where(r => r.Manual).ToList();
+        if (manual.Count > 0)
+            yield return (WeekGridLabels.ManualGroup, manual);
+    }
 
     private static double? AverageConfidence(WeekProposal week, DateOnly day, int taskId)
     {
@@ -760,12 +789,33 @@
     private string CellClass(Cell? cell) =>
         IsSubmitted || cell?.Confidence is not { } confidence ? "" : TimesheetUi.ConfidenceClass(confidence);
 
-    private string CellTitle(Row row, DateOnly day, Cell cell)
+    // The tooltip shows the comments only; screen readers still get the task, the day and the hours.
+    private static string CellAriaLabel(Row row, DateOnly day, Cell cell) =>
+        $"{row.Name} — {day.ToString("dddd d MMMM", TimesheetUi.French)} : {TimesheetUi.Hours(cell.Hours)} h. "
+        + (WeekGridLabels.CellTooltip(cell.Notes) is null ? "Aucun commentaire." : "Copier le commentaire.");
+
+    /// <summary>Copies the note of a cell as sent to Forecast, to paste it there.</summary>
+    private async Task CopyNotesAsync(string? notes)
     {
-        var text = $"{row.Name} — {day.ToString("dddd d MMMM", TimesheetUi.French)} : {TimesheetUi.Hours(cell.Hours)} h";
-        if (!string.IsNullOrEmpty(cell.Notes))
-            text += $" — {cell.Notes}";
-        return cell.Confidence is { } c && !IsSubmitted ? $"{text} (confiance {TimesheetUi.Percent(c)})" : text;
+        if (WeekGridLabels.CellTooltip(notes) is not { } text)
+        {
+            Inform(WeekGridLabels.CopiedMessage(null));
+            return;
+        }
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            Inform(WeekGridLabels.CopiedMessage(text));
+        }
+        catch (JSDisconnectedException)
+        {
+            // Circuit closed: nothing to report.
+        }
+        catch (JSException)
+        {
+            Fail("Le presse-papiers est inaccessible : le commentaire reste lisible dans l'infobulle de la cellule.");
+        }
     }
 
     private static string FlagClass(DayFlag flag) => flag switch
