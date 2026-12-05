@@ -203,17 +203,40 @@ a {
   border-left: 1px solid var(--border);
 }
 
-.cell a {
+/* An hours cell copies its note on click: a button that looks like the number. */
+.cell .cell-copy {
   display: block;
+  width: 100%;
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
   color: var(--fg);
-  text-decoration: none;
+  text-align: right;
   border-radius: 4px;
+  cursor: copy;
 }
 
-.cell a:hover,
-.cell a:focus-visible {
+.cell .cell-copy:hover,
+.cell .cell-copy:focus-visible {
   color: var(--accent);
   text-decoration: underline;
+}
+
+/* Groups of task lines: sent to Forecast, entered by hand. */
+.grid .group-row th,
+.grid .group-row td {
+  background: var(--row-alt);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.grid tbody + tbody .group-row th,
+.grid tbody + tbody .group-row td {
+  border-top: 2px solid var(--border);
 }
 
 .cell.conf-mid {
@@ -224,7 +247,7 @@ a {
   background: var(--low-bg);
 }
 
-.cell.conf-low a {
+.cell.conf-low .cell-copy {
   color: var(--low-fg);
   font-weight: 600;
 }
