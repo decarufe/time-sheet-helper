@@ -60,8 +60,7 @@ public sealed record CellPlan(
 public enum CellChannel { Mcp, Rest }
 
 /// <summary>What the send button of a day offers (labels: contracts §3.2).</summary>
-/// <remarks><see cref="ReviewPending"/>: work time of the day is neither confirmed nor rejected, so the day cannot be sent at all.</remarks>
-public enum DayGate { NothingToSend, NothingNew, ReadForecastFirst, ResolveConflicts, Send, SendChanges, Resume, InProgress, ManualPending, ReviewPending }
+public enum DayGate { NothingToSend, NothingNew, ReadForecastFirst, ResolveConflicts, Send, SendChanges, Resume, InProgress }
 
 public sealed record DayPlan(
     DateOnly WeekStart,
@@ -108,9 +107,7 @@ public static class DayPlanner
         DaySubmission? previous,
         IReadOnlySet<int> ignoredTaskIds,
         IReadOnlyDictionary<int, ForecastTask> tasks,
-        ForecastCapabilities capabilities,
-        IReadOnlySet<int>? restTaskIds = null,
-        decimal unreviewedHours = 0)
+        ForecastCapabilities capabilities)
     {
         var draft = draftEntries
             .Where(e => e.Date == date)

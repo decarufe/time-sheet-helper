@@ -12,18 +12,7 @@ public sealed record StateLabel(string Label, string Icon, string Tone);
 public sealed record DayAction(string Label, bool Enabled, bool NeedsConfirmation, bool ReadsForecast, string? Reason);
 
 /// <summary>One day of the strip: its state and its hours (<see cref="Hours"/> null when unknown).</summary>
-/// <param name="Hours">Confirmed hours: the only ones sent.</param>
-/// <param name="ObservedHours">Work time the activity shows, reviewed or not.</param>
-public sealed record DayCard(DateOnly Date, StateLabel State, decimal? Hours, decimal? TargetHours, bool IsToday, decimal? ObservedHours = null);
-
-/// <summary>One line to enter by hand in Forecast's non-project time: the category, the hours, the notes to copy.</summary>
-public sealed record ManualEntryLine(string Category, decimal Hours, string? Notes);
-
-/// <summary>The internal time of a day left to enter by hand (<see cref="Help"/> null when there is none).</summary>
-public sealed record ManualEntryList(IReadOnlyList<ManualEntryLine> Lines, string? Help)
-{
-    public static ManualEntryList None { get; } = new([], null);
-}
+public sealed record DayCard(DateOnly Date, StateLabel State, decimal? Hours, decimal? TargetHours, bool IsToday);
 
 /// <summary>One option of the conflict chooser; <see cref="UnavailableReason"/> is set when the option is shown disabled.</summary>
 public sealed record ResolutionOption(ConflictResolution Value, string Label, string Description, bool Destructive, string? UnavailableReason)
@@ -140,10 +129,6 @@ public static class DayStateLabels
         DayGate.NothingNew => new("Rien de nouveau à envoyer", false, false, false,
             "Forecast contient déjà ces heures : rien n'est écrit, aucun doublon."),
         DayGate.ResolveConflicts => new("Écart à résoudre", false, false, false, "Choisissez comment traiter chaque conflit."),
-        DayGate.ManualPending => new("Temps interne à saisir", false, false, false,
-            "Le temps interne se saisit à la main dans Forecast (le serveur Forecast ne peut pas l'écrire) ; relisez Forecast ensuite."),
-        DayGate.ReviewPending => new("Temps à réviser", false, false, false,
-            "Du temps observé n'est ni confirmé ni rejeté : révisez la journée (seul le temps confirmé est envoyé)."),
         DayGate.ReadForecastFirst => new("Relire Forecast d'abord", true, false, true,
             "La lecture de Forecast était incomplète : rien ne sera écrit avant une lecture complète."),
         _ => throw new ArgumentOutOfRangeException(nameof(gate), gate, null),
