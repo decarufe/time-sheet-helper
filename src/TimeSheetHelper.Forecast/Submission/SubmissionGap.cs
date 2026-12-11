@@ -13,7 +13,7 @@ public enum SubmissionGapSeverity
 
 public enum SubmissionGapType
 {
-    /// <summary>Work time of a day that no task has been given (not in the draft).</summary>
+    /// <summary>Work time of a day that no task has been given (not in the draft). No longer produced: see <see cref="UnreviewedRemaining"/>.</summary>
     UnclassifiedRemaining,
 
     DayBelowTarget,
@@ -69,6 +69,12 @@ public enum SubmissionGapType
     /// registers time needs a project or a task, so it is left out of the submission and shown as such.
     /// </summary>
     ForecastTimeWithoutProject,
+
+    /// <summary>
+    /// Work time of a day neither confirmed nor rejected (unclassified time included): only confirmed time is sent, so the day cannot be
+    /// sent until every entry is reviewed.
+    /// </summary>
+    UnreviewedRemaining,
 }
 
 /// <summary>What the user can do about a gap. <see cref="SubmissionGapAction.IsAvailable"/> says whether the application can do it today.</summary>
@@ -226,7 +232,8 @@ public sealed record SubmissionAnalysis(DateOnly WeekStart, IReadOnlyList<Submis
 }
 
 /// <summary>One day of the week as the draft sees it: its objective, the work not yet classified and the work set aside.</summary>
-public sealed record SubmissionDayContext(DateOnly Date, decimal TargetHours, decimal UnclassifiedHours = 0, decimal ExcludedHours = 0);
+/// <param name="UnreviewedHours">Work time neither confirmed nor rejected (unclassified time included): it blocks the day.</param>
+public sealed record SubmissionDayContext(DateOnly Date, decimal TargetHours, decimal UnclassifiedHours = 0, decimal ExcludedHours = 0, decimal UnreviewedHours = 0);
 
 /// <summary>
 /// What the page knows about the week besides the draft, handed over by the application (the engine's week proposal): the daily

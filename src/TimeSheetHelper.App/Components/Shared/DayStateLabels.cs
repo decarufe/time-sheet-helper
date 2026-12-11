@@ -12,7 +12,9 @@ public sealed record StateLabel(string Label, string Icon, string Tone);
 public sealed record DayAction(string Label, bool Enabled, bool NeedsConfirmation, bool ReadsForecast, string? Reason);
 
 /// <summary>One day of the strip: its state and its hours (<see cref="Hours"/> null when unknown).</summary>
-public sealed record DayCard(DateOnly Date, StateLabel State, decimal? Hours, decimal? TargetHours, bool IsToday);
+/// <param name="Hours">Confirmed hours: the only ones sent.</param>
+/// <param name="ObservedHours">Work time the activity shows, reviewed or not.</param>
+public sealed record DayCard(DateOnly Date, StateLabel State, decimal? Hours, decimal? TargetHours, bool IsToday, decimal? ObservedHours = null);
 
 /// <summary>One line to enter by hand in Forecast's non-project time: the category, the hours, the notes to copy.</summary>
 public sealed record ManualEntryLine(string Category, decimal Hours, string? Notes);
@@ -58,6 +60,13 @@ public static class DayStateLabels
     /// <summary>A cell of a day whose reading of Forecast was incomplete: nothing was compared nor attempted.</summary>
     public static readonly StateLabel NotCompared = new("Non comparé — relire Forecast", "warn", "warn");
 
+    /// <summary>Work time of the day is neither confirmed nor rejected: the day cannot be sent.</summary>
+    public static readonly StateLabel ToReview = new("À réviser", "edit", "warn");
+
+    /// <summary>Why a day holding unreviewed time cannot be sent.</summary>
+    public static string ReviewReason(decimal unreviewedHours) =>
+        $"{Hours(unreviewedHours)} de temps observé ni confirmé ni rejeté : révisez la journée (seul le temps confirmé est envoyé).";
+
     /// <summary>The badge of a cell in its day: a cell left aside by an incomplete reading is not « interrompue », it was never compared.</summary>
     public static StateLabel Cell(CellPlan cell, DayPlan plan) =>
         cell.State == CellState.NotAttempted && !plan.ForecastReadComplete ? NotCompared : Cell(cell.State);
@@ -98,6 +107,8 @@ public static class DayStateLabels
     /// </summary>
     public static StateLabel Day(DayPlan plan)
     {
+        if (plan.Gate == DayGate.ReviewPending)
+            return ToReview;
         if (plan.Gate == DayGate.ReadForecastFirst)
             return ToReread;
         if (plan.Gate == DayGate.ManualPending)
@@ -131,6 +142,8 @@ public static class DayStateLabels
         DayGate.ResolveConflicts => new("Écart à résoudre", false, false, false, "Choisissez comment traiter chaque conflit."),
         DayGate.ManualPending => new("Temps interne à saisir", false, false, false,
             "Le temps interne se saisit à la main dans Forecast (le serveur Forecast ne peut pas l'écrire) ; relisez Forecast ensuite."),
+        DayGate.ReviewPending => new("Temps à réviser", false, false, false,
+            "Du temps observé n'est ni confirmé ni rejeté : révisez la journée (seul le temps confirmé est envoyé)."),
         DayGate.ReadForecastFirst => new("Relire Forecast d'abord", true, false, true,
             "La lecture de Forecast était incomplète : rien ne sera écrit avant une lecture complète."),
         _ => throw new ArgumentOutOfRangeException(nameof(gate), gate, null),
@@ -145,6 +158,9 @@ public static class DayStateLabels
         var conflicts = plan.Cells.Where(c => c.State == CellState.Conflict).ToList();
         var touchesExisting = plan.Cells.Any(c => c.Operation is CellOperation.Update or CellOperation.Delete)
             || conflicts.Any(c => choices.TryGetValue(c.ForecastTaskId, out var r) && IsDestructive(r));
+
+        if (plan.Gate == DayGate.ReviewPending)
+            return Gate(DayGate.ReviewPending) with { Reason = ReviewReason(plan.UnreviewedHours) };
 
         if (plan.Gate == DayGate.ResolveConflicts)
         {

@@ -60,7 +60,8 @@ public sealed record CellPlan(
 public enum CellChannel { Mcp, Rest }
 
 /// <summary>What the send button of a day offers (labels: contracts §3.2).</summary>
-public enum DayGate { NothingToSend, NothingNew, ReadForecastFirst, ResolveConflicts, Send, SendChanges, Resume, InProgress, ManualPending }
+/// <remarks><see cref="ReviewPending"/>: work time of the day is neither confirmed nor rejected, so the day cannot be sent at all.</remarks>
+public enum DayGate { NothingToSend, NothingNew, ReadForecastFirst, ResolveConflicts, Send, SendChanges, Resume, InProgress, ManualPending, ReviewPending }
 
 public sealed record DayPlan(
     DateOnly WeekStart,
@@ -71,7 +72,8 @@ public sealed record DayPlan(
     IReadOnlyList<CellPlan> Cells,
     DayGate Gate,
     bool ForecastReadComplete,
-    ForecastCapabilities Capabilities)
+    ForecastCapabilities Capabilities,
+    decimal UnreviewedHours = 0)
 {
     public bool HasWork => Cells.Any(c => c.Operation != CellOperation.None);
 
@@ -107,7 +109,8 @@ public static class DayPlanner
         IReadOnlySet<int> ignoredTaskIds,
         IReadOnlyDictionary<int, ForecastTask> tasks,
         ForecastCapabilities capabilities,
-        IReadOnlySet<int>? restTaskIds = null)
+        IReadOnlySet<int>? restTaskIds = null,
+        decimal unreviewedHours = 0)
     {
         var draft = draftEntries
             .Where(e => e.Date == date)
@@ -168,9 +171,9 @@ public static class DayPlanner
             draft.Where(c => !ignoredTaskIds.Contains(c.Key) && !manualIds.Contains(c.Key)).Select(c => (c.Key, c.Value)));
         var previousStatus = Normalize(previous);
         var status = StatusOf(previousStatus, complete, cells);
-        var gate = GateOf(previousStatus, complete, cells);
+        var gate = GateOf(previousStatus, complete, cells, unreviewedHours);
 
-        return new DayPlan(weekStart, date, status, currentFingerprint, previous?.Fingerprint, cells, gate, complete, capabilities);
+        return new DayPlan(weekStart, date, status, currentFingerprint, previous?.Fingerprint, cells, gate, complete, capabilities, unreviewedHours);
     }
 
     /// <summary>The REST API creates, changes and removes a registration of internal time, whatever the MCP server offers.</summary>
@@ -296,10 +299,13 @@ public static class DayPlanner
         };
     }
 
-    private static DayGate GateOf(DayStatus previous, bool complete, IReadOnlyList<CellPlan> cells)
+    private static DayGate GateOf(DayStatus previous, bool complete, IReadOnlyList<CellPlan> cells, decimal unreviewedHours)
     {
         if (previous == DayStatus.InProgress)
             return DayGate.InProgress;
+        // Only confirmed time is sent: a day is valid once every work slot is confirmed or rejected.
+        if (unreviewedHours > 0)
+            return DayGate.ReviewPending;
         if (!complete)
             return DayGate.ReadForecastFirst;
         if (cells.Any(c => c.State == CellState.Conflict))

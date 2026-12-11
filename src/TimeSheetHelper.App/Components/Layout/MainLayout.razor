@@ -68,6 +68,7 @@
         UpdateLocation(Nav.Uri);
         Shell.Changed += OnShellChanged;
         Nav.LocationChanged += OnLocationChanged;
+        NavSummaries.Changed += OnSummariesChanged;
         await Task.WhenAll(LoadSummaryAsync(), LoadTrackingAsync());
     }
 
@@ -146,6 +147,13 @@
             await LoadSummaryAsync();
             StateHasChanged();
         }
+    });
+
+    /// <summary>The timesheet changed (activity, confirmation, rejection...): the panel, header and stepper show the new hours.</summary>
+    private void OnSummariesChanged() => _ = InvokeAsync(async () =>
+    {
+        await LoadSummaryAsync();
+        StateHasChanged();
     });
 
     private async Task LoadSummaryAsync()
@@ -305,6 +313,7 @@
     {
         Shell.Changed -= OnShellChanged;
         Nav.LocationChanged -= OnLocationChanged;
+        NavSummaries.Changed -= OnSummariesChanged;
         summaryLoad?.Cancel();
         try
         {

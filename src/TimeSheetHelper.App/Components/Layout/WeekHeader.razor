@@ -74,7 +74,17 @@
                             <Icon Name="check" Small />
                             <span>Objectif atteint ·</span>
                         }
-                        @(WeekSummary is { } s ? ShellFormat.HoursOf(s.ClassifiedHours, s.WeeklyTargetHours) : "—")
+                        @if (WeekSummary is { } s)
+                        {
+                            <span title="@ShellFormat.HoursDetail(s.ConfirmedHours, s.ObservedHours, s.WeeklyTargetHours, s.UnreviewedHours)">
+                                @ShellFormat.HoursOf(s.ConfirmedHours, s.WeeklyTargetHours) confirmées
+                                <span class="observed-hours">@ShellFormat.Observed(s.ObservedHours)</span>
+                            </span>
+                        }
+                        else
+                        {
+                            <span>—</span>
+                        }
                     </span>
                 </div>
             </div>
@@ -128,7 +138,7 @@
     };
 
     private int ProgressPercent => WeekSummary is { WeeklyTargetHours: > 0 } s
-        ? (int)Math.Clamp(Math.Round(s.ClassifiedHours * 100m / s.WeeklyTargetHours), 0, 100)
+        ? (int)Math.Clamp(Math.Round(s.ConfirmedHours * 100m / s.WeeklyTargetHours), 0, 100)
         : 0;
 
     public ValueTask FocusMenuAsync() => menuButton.FocusAsync();

@@ -50,21 +50,23 @@ public class WeekServiceTests : IAsyncLifetime
         var monday = week.Days[0];
         var hours = Assert.Single(monday.Tasks);
         Assert.Equal(_dev.Id, hours.ForecastTaskId);
-        Assert.Equal(3.25m, hours.Hours);
-        Assert.Equal(3.25m, monday.TotalHours);
+        Assert.Equal(3.25m, hours.ClassifiedHours);
+        Assert.Equal(3.25m, monday.ClassifiedHours);
         Assert.Equal(7.5m, monday.TargetHours);
-        Assert.Equal(4.25m, monday.Gap);
+        // Nothing is confirmed yet: all of it is observed and to review, and the objective counts confirmed time only.
+        Assert.Equal((0m, 3.25m, 3.25m), (monday.ConfirmedHours, monday.ObservedHours, monday.UnreviewedHours));
+        Assert.Equal(7.5m, monday.Gap);
         Assert.Equal(DayFlag.UnderTarget, monday.Flag);
 
         var tuesday = week.Days[1];
-        Assert.Equal(0m, tuesday.TotalHours);
+        Assert.Equal(0m, tuesday.ClassifiedHours);
         Assert.Equal(1m, tuesday.UnclassifiedHours);
 
         Assert.Equal(0m, week.Days[5].TargetHours); // Saturday
         Assert.Equal(DayFlag.Ok, week.Days[5].Flag);
-        Assert.Equal(3.25m, week.TotalHours);
+        Assert.Equal(3.25m, week.ClassifiedHours);
         Assert.Equal(37.5m, week.TargetHours);
-        Assert.All(week.Days.SelectMany(d => d.Tasks), t => Assert.Equal(0m, t.Hours % 0.25m));
+        Assert.All(week.Days.SelectMany(d => d.Tasks), t => Assert.Equal(0m, t.ClassifiedHours % 0.25m));
     }
 
     [Fact]
@@ -103,7 +105,7 @@ public class WeekServiceTests : IAsyncLifetime
         Assert.Equal(_support.Id, rule.ForecastTaskId);
         var week = await _sut.GetWeekAsync(Fx.Monday);
         Assert.Empty(week.UnclassifiedGroups);
-        Assert.Equal(1m, week.Days[1].Tasks.Single(t => t.ForecastTaskId == _support.Id).Hours);
+        Assert.Equal(1m, week.Days[1].Tasks.Single(t => t.ForecastTaskId == _support.Id).ClassifiedHours);
     }
 
     [Fact]
@@ -138,8 +140,8 @@ public class WeekServiceTests : IAsyncLifetime
         Assert.NotEmpty(timeline.Activities);
 
         var monday = (await _sut.GetWeekAsync(Fx.Monday)).Days[0];
-        Assert.Equal(0.75m, monday.Tasks.Single(t => t.ForecastTaskId == _support.Id).Hours);
-        Assert.Equal(0.25m, monday.Tasks.Single(t => t.ForecastTaskId == _dev.Id).Hours);
+        Assert.Equal(0.75m, monday.Tasks.Single(t => t.ForecastTaskId == _support.Id).ClassifiedHours);
+        Assert.Equal(0.25m, monday.Tasks.Single(t => t.ForecastTaskId == _dev.Id).ClassifiedHours);
 
         // Re-assigning updates instead of duplicating; clearing gives the slots back to the engine.
         await _sut.AssignSlotsAsync(new SlotRange(Fx.Mon(9), Fx.Mon(9, 15)), _dev.Id);
@@ -148,7 +150,7 @@ public class WeekServiceTests : IAsyncLifetime
 
         await _sut.ClearSlotsAsync(new SlotRange(Fx.Mon(0), Fx.Mon(23)));
         monday = (await _sut.GetWeekAsync(Fx.Monday)).Days[0];
-        Assert.Equal(1m, Assert.Single(monday.Tasks).Hours);
+        Assert.Equal(1m, Assert.Single(monday.Tasks).ClassifiedHours);
     }
 
     [Fact]
@@ -163,7 +165,7 @@ public class WeekServiceTests : IAsyncLifetime
         Assert.Equal("Revue de code", timeline.Slots.Single(s => s.SlotStartUtc == Fx.Mon(9)).Notes);
 
         var hours = (await _sut.GetWeekAsync(Fx.Monday)).Days[0].Tasks.Single(t => t.ForecastTaskId == _support.Id);
-        Assert.Equal(1.25m, hours.Hours);
+        Assert.Equal(1.25m, hours.ClassifiedHours);
         Assert.Equal("Revue de code ; Réunion d'équipe", hours.Notes);
 
         var result = await _sut.RebuildDraftAsync(Fx.Monday);
@@ -208,7 +210,7 @@ public class WeekServiceTests : IAsyncLifetime
         }
 
         var monday = (await _sut.GetWeekAsync(Fx.Monday)).Days[0];
-        Assert.Equal(0.75m, monday.Tasks.Single(t => t.ForecastTaskId == _support.Id).Hours);
+        Assert.Equal(0.75m, monday.Tasks.Single(t => t.ForecastTaskId == _support.Id).ClassifiedHours);
 
         await _sut.AssignSlotStartsAsync([Fx.Mon(9, 45)], _dev.Id, "Dev");
         await _sut.ClearSlotStartsAsync([Fx.Mon(9), Fx.Mon(14)]);
@@ -230,14 +232,17 @@ public class WeekServiceTests : IAsyncLifetime
         for (var pass = 0; pass < 2; pass++) // a second computation must give the same result
         {
             var monday = (await _sut.GetWeekAsync(Fx.Monday)).Days[0];
-            Assert.Equal(0.75m, monday.TotalHours);
+            Assert.Equal(0.75m, monday.ClassifiedHours);
             Assert.DoesNotContain(monday.Tasks, t => t.ForecastTaskId == _support.Id);
+            // The slot set aside stays observed on its task: the activity saw an hour of work.
+            Assert.Equal(1m, monday.Tasks.Single(t => t.ForecastTaskId == _dev.Id).ObservedHours);
 
             var timeline = await _sut.GetDayTimelineAsync(Fx.Monday);
             Assert.Equal(SlotKind.ExcludedByOverride, timeline.Slots.Single(s => s.SlotStartUtc == Fx.Mon(9, 15)).Kind);
             Assert.Equal(SlotKind.ExcludedByOverride, timeline.Slots.Single(s => s.SlotStartUtc == Fx.Mon(14)).Kind);
         }
 
+        await _host.ConfirmPredictionsAsync(Fx.Monday);
         var draft = (await _sut.RebuildDraftAsync(Fx.Monday)).Draft;
         var entry = Assert.Single(draft.Entries);
         Assert.Equal((_dev.Id, 0.75m), (entry.ForecastTaskId, entry.Hours));
@@ -261,7 +266,7 @@ public class WeekServiceTests : IAsyncLifetime
 
         var restored = (await _sut.GetDayTimelineAsync(Fx.Monday)).Slots.Single(s => s.SlotStartUtc == Fx.Mon(9));
         Assert.Equal((SlotKind.Activity, _dev.Id), (restored.Kind, restored.TaskId));
-        Assert.Equal(1m, (await _sut.GetWeekAsync(Fx.Monday)).Days[0].TotalHours);
+        Assert.Equal(1m, (await _sut.GetWeekAsync(Fx.Monday)).Days[0].ClassifiedHours);
     }
 
     [Fact]
@@ -334,7 +339,7 @@ public class WeekServiceTests : IAsyncLifetime
 
         week = await _sut.GetWeekAsync(Fx.Monday);
         Assert.Empty(week.UnclassifiedGroups);
-        Assert.Equal(3m, week.Days[1].TotalHours);
+        Assert.Equal(3m, week.Days[1].ClassifiedHours);
     }
 
     [Fact]
@@ -356,6 +361,7 @@ public class WeekServiceTests : IAsyncLifetime
     public async Task Rebuild_writes_the_draft_and_keeps_notes()
     {
         await _host.AddActivitiesAsync(Code(Fx.Mon(9), Fx.Mon(11), "contoso/api"));
+        await _host.ConfirmPredictionsAsync(Fx.Monday);
 
         var result = await _sut.RebuildDraftAsync(Fx.Monday);
         Assert.False(result.AlreadySubmitted);
@@ -370,6 +376,7 @@ public class WeekServiceTests : IAsyncLifetime
         }
 
         await _host.AddActivitiesAsync(Code(Fx.Mon(14), Fx.Mon(15), "contoso/api"));
+        await _host.ConfirmPredictionsAsync(Fx.Monday);
         result = await _sut.RebuildDraftAsync(Fx.Monday);
 
         entry = Assert.Single(result.Draft.Entries);

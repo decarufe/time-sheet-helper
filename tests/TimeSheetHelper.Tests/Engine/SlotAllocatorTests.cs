@@ -398,4 +398,74 @@ otes	odo.txt"; }),
     {
         Assert.Equal(SlotKind.Empty, Slot(Fx.Mon(20), [], ignored: new HashSet<int> { TaskA }).Kind);
     }
+
+    // ── Observed and confirmed ────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void A_predicted_slot_is_observed_on_its_task_and_pending()
+    {
+        var slot = Slot(Fx.Mon(9), [Focus(Fx.Mon(9), Fx.Mon(9, 15), "contoso/a")]);
+
+        Assert.Equal((SlotKind.Activity, TaskA, TaskA), (slot.Kind, slot.TaskId, slot.ObservedTaskId));
+        Assert.Equal(SlotReview.Pending, slot.Review);
+        Assert.True(slot.IsObserved);
+        Assert.True(slot.IsPending);
+        Assert.False(slot.IsConfirmed);
+    }
+
+    [Fact]
+    public void A_slot_moved_to_another_task_stays_observed_on_the_first_and_is_confirmed_on_the_second()
+    {
+        var slot = Slot(Fx.Mon(9), [Focus(Fx.Mon(9), Fx.Mon(9, 15), "contoso/a")],
+            [new SlotOverride { SlotStartUtc = Fx.Mon(9), ForecastTaskId = TaskB }]);
+
+        Assert.Equal((SlotKind.Override, TaskB, TaskA), (slot.Kind, slot.TaskId, slot.ObservedTaskId));
+        Assert.Equal(SlotReview.Confirmed, slot.Review);
+        Assert.True(slot.IsConfirmed);
+        Assert.False(slot.IsPending);
+    }
+
+    [Fact]
+    public void A_slot_marked_not_work_stays_observed_and_is_rejected()
+    {
+        var slot = Slot(Fx.Mon(9), [Focus(Fx.Mon(9), Fx.Mon(9, 15), "contoso/a")],
+            [new SlotOverride { SlotStartUtc = Fx.Mon(9), ForecastTaskId = null }]);
+
+        Assert.Equal((SlotKind.ExcludedByOverride, TaskA), (slot.Kind, slot.ObservedTaskId));
+        Assert.Equal(SlotReview.Rejected, slot.Review);
+        Assert.False(slot.IsConfirmed);
+    }
+
+    [Fact]
+    public void Time_entered_by_hand_is_confirmed_without_being_observed()
+    {
+        var slot = Slot(Fx.Mon(20), [], [new SlotOverride { SlotStartUtc = Fx.Mon(20), ForecastTaskId = TaskA }]);
+
+        Assert.True(slot.IsConfirmed);
+        Assert.False(slot.IsObserved);
+        Assert.Null(slot.ObservedTaskId);
+    }
+
+    [Fact]
+    public void A_slot_sent_aside_by_a_rule_is_already_rejected_and_an_empty_slot_has_nothing_to_review()
+    {
+        var ignored = Slot(Fx.Mon(10), [Meeting(Fx.Mon(10), Fx.Mon(10, 30))], ignored: new HashSet<int> { TaskMeeting });
+        var empty = Slot(Fx.Mon(3), []);
+
+        Assert.Equal((SlotKind.Ignored, SlotReview.Rejected), (ignored.Kind, ignored.Review));
+        Assert.False(ignored.IsObserved);
+        Assert.Equal(SlotReview.None, empty.Review);
+        Assert.False(empty.IsObserved);
+    }
+
+    [Fact]
+    public void Unclassified_activity_is_observed_without_a_task_and_pending()
+    {
+        var slot = Slot(Fx.Mon(9), [Focus(Fx.Mon(9), Fx.Mon(9, 15), "fabrikam/web")]);
+
+        Assert.Null(slot.TaskId);
+        Assert.True(slot.IsObserved);
+        Assert.NotNull(slot.ObservedGroupKey);
+        Assert.True(slot.IsPending);
+    }
 }

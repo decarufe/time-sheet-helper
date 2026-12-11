@@ -138,3 +138,8 @@
         width: auto;
     }
 }
+
+.week-progress-text .observed-hours {
+    display: inline;
+    margin-left: 4px;
+}

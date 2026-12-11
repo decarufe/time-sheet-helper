@@ -22,6 +22,7 @@
 @inject ShellState Shell
 @inject INavSummaryService NavSummaries
 @inject IDaySubmissionService DaySubmissions
+@inject TimesheetChangeNotifier Changes
 @inject ILogger<Submit> Logger
 
 <PageTitle>Soumettre — Time Sheet Helper</PageTitle>
@@ -77,7 +78,7 @@
     @if (loadError is not null)
     {
         <p class="alert error" role="alert">@loadError</p>
-        <button type="button" @onclick="LoadAsync">Réessayer</button>
+        <button type="button" @onclick="() => LoadAsync()">Réessayer</button>
     }
     else if (draft is null)
     {
@@ -148,6 +149,7 @@
     private readonly SessionGapState session = new();
     private readonly AnalysisSequencer analyses = new();
     private ShellWeekSync weekSync = default!;
+    private LiveRefresh? liveRefresh;
     private bool disposed;
 
     private GapFilter filter = GapFilter.None;
@@ -188,6 +190,34 @@
     {
         weekSync = new ShellWeekSync(Shell, week => _ = InvokeAsync(() => OnShellWeekRequested(week)));
         DaySubmissions.Synced += OnForecastSynced;
+        liveRefresh = new LiveRefresh(Changes, () => _ = InvokeAsync(RefreshLiveAsync));
+    }
+
+    /// <summary>
+    /// The timesheet changed (a confirmation, a rejection, new activity): the draft is rebuilt from the confirmed time, the gaps are
+    /// analysed again and the days are planned again from the Forecast reads in cache. Nothing is read from nor written to Forecast.
+    /// </summary>
+    private async Task RefreshLiveAsync()
+    {
+        if (disposed || AnyBusy || draftRefreshing || loadedWeek != monday || weekSync.IsPending)
+            return;
+        var week = monday;
+        await LoadAsync(live: true);
+        if (disposed || week != monday)
+            return;
+        try
+        {
+            daySummary = await NavSummaries.GetAsync(week, daysCts.Token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning("Week summary for the day strip failed ({ExceptionType}).", ex.GetType().Name);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        await ReplanFromCacheAsync();
     }
 
     protected override async Task OnParametersSetAsync()
@@ -222,6 +252,7 @@
     {
         disposed = true;
         DaySubmissions.Synced -= OnForecastSynced;
+        liveRefresh?.Dispose();
         daysCts.Dispose();
         weekSync?.Dispose();
         analyses.Dispose();
@@ -246,7 +277,7 @@
     private IReadOnlyList<DayCard> DayCards => StripDays.Select(DayCardOf).ToList();
 
     private bool HasHours(DateOnly day) =>
-        daySummary?.Days.FirstOrDefault(d => d.Date == day) is { ClassifiedHours: > 0 } || (dayPlans.TryGetValue(day, out var plan) && plan.Cells.Count > 0);
+        daySummary?.Days.FirstOrDefault(d => d.Date == day) is { ConfirmedHours: > 0 } or { ObservedHours: > 0 } || (dayPlans.TryGetValue(day, out var plan) && plan.Cells.Count > 0);
 
     private DayCard DayCardOf(DateOnly day)
     {
@@ -255,7 +286,7 @@
             : dayErrors.ContainsKey(day) ? DayStateLabels.ReadFailed
             : dayPlans.TryGetValue(day, out var plan) ? DayStateLabels.Day(plan)
             : DayStateLabels.Reading;
-        return new DayCard(day, state, summary?.ClassifiedHours, summary?.TargetHours, day == Today);
+        return new DayCard(day, state, summary?.ConfirmedHours, summary?.TargetHours, day == Today, summary?.ObservedHours);
     }
 
     private IReadOnlyDictionary<int, ConflictResolution> ChoicesOf(DateOnly day) => dayChoices.TryGetValue(day, out var c) ? c : NoChoices;
@@ -585,7 +616,8 @@
         RebuildView();
     }
 
-    private async Task LoadAsync()
+    /// <param name="live">A refresh after a change of the timesheet: the classification cache only, and a failure keeps the screen.</param>
+    private async Task LoadAsync(bool live = false)
     {
         if (loadedWeek != monday)
             ResetWeekState();
@@ -596,11 +628,15 @@
         try
         {
             var week = monday;
-            var saved = await Weeks.RebuildDraftAsync(week);
+            var saved = await Weeks.RebuildDraftAsync(week, classifyMissing: !live);
             if (week != monday || disposed)
                 return; // The user moved to another week meanwhile.
             await SetDraftAsync(saved.Draft);
             await RefreshAnalysisAsync();
+        }
+        catch (Exception ex) when (live)
+        {
+            Logger.LogWarning(ex, "The live refresh of the draft failed; the screen keeps the last one.");
         }
         catch (Exception ex)
         {

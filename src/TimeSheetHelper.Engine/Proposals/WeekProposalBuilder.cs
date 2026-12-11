@@ -12,6 +12,13 @@ using TimeSheetHelper.Storage;
 
 namespace TimeSheetHelper.Engine.Proposals;
 
+/// <summary>How much work time of a day is left to review: a day is sent only once nothing is left.</summary>
+public interface IDayReview
+{
+    /// <summary>Hours of the day's work slots neither confirmed nor rejected (unclassified ones included).</summary>
+    Task<decimal> GetUnreviewedHoursAsync(DateOnly day, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Builds the week proposal (hours per day per task, gaps, unclassified groups) and writes it to the draft.</summary>
 public sealed class WeekProposalBuilder(
     IDbContextFactory<TimeSheetDbContext> dbFactory,
@@ -19,7 +26,7 @@ public sealed class WeekProposalBuilder(
     ActivityResolver resolver,
     SlotAllocator allocator,
     ClassificationService classification,
-    IOptions<EngineOptions> options)
+    IOptions<EngineOptions> options) : IDayReview
 {
     private const decimal HoursPerSlot = 0.25m;
 
@@ -49,7 +56,7 @@ public sealed class WeekProposalBuilder(
 
         var groupMinutes = slotsByDay.Values
             .SelectMany(s => s)
-            .Where(s => s.IsWork && s.TaskId is null && s.GroupKey is not null)
+            .Where(s => s.IsPending && s.TaskId is null && s.GroupKey is not null)
             .GroupBy(s => s.GroupKey!)
             .ToDictionary(g => g.Key, g => g.Count() * (int)EngineOptions.SlotLength.TotalMinutes);
 
@@ -96,8 +103,11 @@ public sealed class WeekProposalBuilder(
         return new DayTimeline(day, slots, activities, data.Tasks.ToDictionary(t => t.Id), data.Notes);
     }
 
+    public async Task<decimal> GetUnreviewedHoursAsync(DateOnly day, CancellationToken cancellationToken = default) =>
+        (await BuildDayAsync(day, cancellationToken)).Slots.Count(s => s.IsPending) * HoursPerSlot;
+
     /// <summary>
-    /// Writes the proposal's classified hours into the week's draft. A submitted draft is never modified.
+    /// Writes the proposal's confirmed hours into the week's draft (predicted time is never sent). A submitted draft is never modified.
     /// Comments given when assigning slots become the entry's notes; otherwise notes of entries that still exist (same day and task) are kept.
     /// </summary>
     public async Task<DraftSaveResult> SaveDraftAsync(WeekProposal proposal, CancellationToken cancellationToken = default)
@@ -127,13 +137,13 @@ public sealed class WeekProposalBuilder(
 
         foreach (var day in proposal.Days)
         {
-            foreach (var task in day.Tasks.Where(t => t.Hours > 0 && knownTasks.Contains(t.ForecastTaskId)))
+            foreach (var task in day.Tasks.Where(t => t.ConfirmedHours > 0 && knownTasks.Contains(t.ForecastTaskId)))
             {
                 draft.Entries.Add(new TimesheetEntry
                 {
                     Date = day.Date,
                     ForecastTaskId = task.ForecastTaskId,
-                    Hours = task.Hours,
+                    Hours = task.ConfirmedHours,
                     Notes = task.Notes ?? notes.GetValueOrDefault((day.Date, task.ForecastTaskId)),
                 });
             }
@@ -153,22 +163,38 @@ public sealed class WeekProposalBuilder(
         return distinct.Count == 0 ? null : string.Join(" ; ", distinct);
     }
 
-    internal DayProposal SummarizeDay(DateOnly day, IReadOnlyList<SlotAssignment> slots)
+    internal DayProposal SummarizeDay(DateOnly day, IReadOnlyList<SlotAssignment> slots) =>
+        Summarize(day, slots, day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? 0m : options.Value.TargetHoursPerDay);
+
+    /// <summary>
+    /// Confirmed, observed and unreviewed hours of a day's slots. Only confirmed slots count toward the draft and the objective;
+    /// the observed hours are what the activity alone shows (a slot moved to another task stays observed on the first one).
+    /// </summary>
+    public static DayProposal Summarize(DateOnly day, IReadOnlyList<SlotAssignment> slots, decimal targetHours)
     {
-        var tasks = slots
-            .Where(s => s.IsClassified)
-            .GroupBy(s => s.TaskId!.Value)
-            .Select(g => new DayTaskHours(g.Key, g.Count() * HoursPerSlot, JoinNotes(g.Select(s => s.Notes))))
-            .OrderByDescending(t => t.Hours)
+        var confirmed = slots.Where(s => s.IsConfirmed).ToLookup(s => s.TaskId!.Value);
+        var observed = slots.Where(s => s.ObservedTaskId is not null).ToLookup(s => s.ObservedTaskId!.Value);
+        var pending = slots.Where(s => s.IsPending && s.TaskId is not null).ToLookup(s => s.TaskId!.Value);
+
+        var tasks = confirmed.Select(g => g.Key).Union(observed.Select(g => g.Key)).Union(pending.Select(g => g.Key))
+            .Select(id => new DayTaskHours(
+                id,
+                confirmed[id].Count() * HoursPerSlot,
+                observed[id].Count() * HoursPerSlot,
+                pending[id].Count() * HoursPerSlot,
+                JoinNotes(confirmed[id].Select(s => s.Notes))))
+            .OrderByDescending(t => t.ConfirmedHours)
+            .ThenByDescending(t => t.ObservedHours)
             .ThenBy(t => t.ForecastTaskId)
             .ToList();
 
-        var total = tasks.Sum(t => t.Hours);
-        var unclassified = slots.Count(s => s.IsWork && s.TaskId is null) * HoursPerSlot;
-        var target = day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? 0m : options.Value.TargetHoursPerDay;
-        var flag = total < target ? DayFlag.UnderTarget : total > target ? DayFlag.OverTarget : DayFlag.Ok;
+        var total = tasks.Sum(t => t.ConfirmedHours);
+        var observedTotal = slots.Count(s => s.IsObserved) * HoursPerSlot;
+        var unreviewed = slots.Count(s => s.IsPending) * HoursPerSlot;
+        var unclassified = slots.Count(s => s.IsPending && s.TaskId is null) * HoursPerSlot;
+        var flag = total < targetHours ? DayFlag.UnderTarget : total > targetHours ? DayFlag.OverTarget : DayFlag.Ok;
 
-        return new DayProposal(day, tasks, total, target, unclassified, flag);
+        return new DayProposal(day, tasks, total, observedTotal, targetHours, unreviewed, unclassified, flag);
     }
 
     internal ActivityGroup DescribeGroup(string key, TimeSpan duration, IReadOnlyList<ResolvedActivity> resolved, Interval range)

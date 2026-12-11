@@ -30,6 +30,7 @@ public static class GapLabels
     /// <summary>Heading of a group of gaps of one type.</summary>
     public static string TypeHeading(SubmissionGapType type) => type switch
     {
+        SubmissionGapType.UnreviewedRemaining => "Temps à réviser",
         SubmissionGapType.UnclassifiedRemaining => "Heures non classées",
         SubmissionGapType.DayBelowTarget => "Jours sous l'objectif",
         SubmissionGapType.DayAboveTarget => "Jours au-dessus de l'objectif",

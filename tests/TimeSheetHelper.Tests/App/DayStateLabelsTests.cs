@@ -62,6 +62,24 @@ public sealed class DayStateLabelsTests : IDisposable
     }
 
     [Fact]
+    public void A_day_with_time_left_to_review_is_to_review_and_its_button_says_how_much()
+    {
+        var plan = DayPlanner.Plan(
+            Monday, Monday, [], new ForecastDayRead(Monday, [], true, null), null, new HashSet<int>(),
+            new Dictionary<int, TimeSheetHelper.Core.Forecast.ForecastTask>(),
+            new TimeSheetHelper.Forecast.ForecastCapabilities(
+                TimeSheetHelper.Forecast.ForecastCapability.Available, TimeSheetHelper.Forecast.ForecastCapability.Available,
+                TimeSheetHelper.Forecast.ForecastCapability.Available, null),
+            unreviewedHours: 1.25m);
+
+        Assert.Same(DayStateLabels.ToReview, DayStateLabels.Day(plan));
+        var action = DayStateLabels.Action(plan, new Dictionary<int, ConflictResolution>());
+        Assert.False(action.Enabled);
+        Assert.Equal("Temps à réviser", action.Label);
+        Assert.Contains("1,25 h", action.Reason);
+    }
+
+    [Fact]
     public void Gates_EveryDisabledButton_SaysWhy()
     {
         foreach (var gate in Enum.GetValues<DayGate>())

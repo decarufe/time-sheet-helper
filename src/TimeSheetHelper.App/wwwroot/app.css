@@ -185,6 +185,21 @@ button:hover {
   color: var(--muted);
 }
 
+/* Observed time (from activity) next to the confirmed time: only the confirmed time is sent. */
+.observed-hours {
+  display: block;
+  color: var(--muted);
+  font-size: .78em;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Time neither confirmed nor rejected: the day cannot be sent until it is reviewed. */
+.to-review {
+  color: var(--warn-text);
+}
+
 h2 {
   font-size: 1.1rem;
   margin-top: 24px;

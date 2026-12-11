@@ -24,6 +24,7 @@ public sealed class TimeSheetDbContext(DbContextOptions<TimeSheetDbContext> opti
     public DbSet<DaySubmission> DaySubmissions => Set<DaySubmission>();
     public DbSet<DaySubmissionCell> DaySubmissionCells => Set<DaySubmissionCell>();
     public DbSet<SubmissionJournalEntry> SubmissionJournal => Set<SubmissionJournalEntry>();
+    public DbSet<DataMigration> DataMigrations => Set<DataMigration>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -34,6 +35,10 @@ public sealed class TimeSheetDbContext(DbContextOptions<TimeSheetDbContext> opti
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        var dataMigration = modelBuilder.Entity<DataMigration>();
+        dataMigration.HasKey(m => m.Key);
+        dataMigration.Property(m => m.Key).HasMaxLength(64);
+
         var activity = modelBuilder.Entity<ActivityEvent>();
         activity.ToTable("Activities");
         activity.Property(a => a.Source).HasConversion(s => s.Id, id => new ActivitySource(id)).HasMaxLength(32);
