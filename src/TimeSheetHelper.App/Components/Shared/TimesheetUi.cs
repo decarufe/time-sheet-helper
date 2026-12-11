@@ -25,6 +25,24 @@ public static class TimesheetUi
     /// <summary>The one format of hours with their unit, e.g. "1,75 h" (the tables use <see cref="Hours"/> without the unit).</summary>
     public static string HoursLabel(decimal hours) => Hours(hours) + " h";
 
+    /// <summary>Observed time shown, small, next to the confirmed time: "obs. 7,5 h".</summary>
+    public static string ObservedShort(decimal hours) => $"obs. {hours.ToString("0.##", French)} h";
+
+    /// <summary>
+    /// Tooltip and spoken form of a time cell: "Confirmé : 2,00 h · observé : 2,50 h · à réviser : 0,50 h". Only confirmed time is sent.
+    /// </summary>
+    public static string HoursDetail(decimal confirmed, decimal observed, decimal unreviewed) =>
+        $"Confirmé : {HoursLabel(confirmed)} · observé : {HoursLabel(observed)}" + (unreviewed > 0 ? $" · à réviser : {HoursLabel(unreviewed)}" : "");
+
+    /// <summary>Where a slot stands in the review: only confirmed time is sent, and a day is valid once nothing is « À réviser ».</summary>
+    public static string ReviewLabel(SlotReview review) => review switch
+    {
+        SlotReview.Pending => "À réviser",
+        SlotReview.Confirmed => "Confirmé",
+        SlotReview.Rejected => "Rejeté",
+        _ => "",
+    };
+
     /// <summary>A difference in hours with its sign, e.g. "+1,25 h", "−0,75 h"; "0,00 h" when there is none.</summary>
     public static string SignedHours(decimal hours) =>
         hours > 0 ? "+" + HoursLabel(hours) : hours < 0 ? "−" + HoursLabel(-hours) : HoursLabel(0);

@@ -9,11 +9,25 @@ Page **Soumettre** (Alt+3), section « Soumission jour par jour ». Chaque jour 
 3. **Bouton du jour** : « Soumettre ce jour ». Avant d'écrire, Forecast est relu ; le bouton est désactivé avec sa raison toujours visible quand rien ne peut être écrit.
 4. **« Soumettre les jours prêts (N) »** : envoie d'un coup les jours prêts de la semaine après relecture de Forecast. Une confirmation liste les jours envoyés et ceux qui ne le sont pas, avec la raison. Les conflits ne sont jamais résolus à cet endroit : un jour en conflit est sauté.
 
+## Temps observé et temps confirmé
+
+Partout où du temps est affiché, deux valeurs sont montrées :
+
+- **observé** : ce que l'activité a détecté, que le temps soit révisé ou non. Un créneau déplacé d'une tâche A vers une tâche B reste observé sur A ;
+- **confirmé** : ce que l'utilisateur a validé (✓ d'un créneau, « Confirmer » sur une sélection, réaffectation ou saisie à la main).
+
+Seul le temps confirmé entre dans le brouillon, compte pour l'objectif du jour et est envoyé à Forecast. Un créneau est **rejeté** quand il est marqué « Pas du travail », effacé ou écarté par une règle (tâche « Ignoré »). Une journée n'est valide que lorsque tout son temps observé est confirmé ou rejeté : tant qu'il reste du temps à réviser, le jour est « À réviser » et ne peut pas être envoyé.
+
+Les jours déjà envoyés avant cette règle ont été confirmés une fois, au premier démarrage : leurs créneaux prédits sur une tâche sont devenus confirmés, sans apprentissage. Le temps non classé de ces jours reste à réviser.
+
+Les écrans (semaine, jour, soumission, bandeau de la semaine) se mettent à jour d'eux-mêmes dès que l'activité ou une révision change, environ une seconde après la dernière écriture.
+
 ## États d'un jour
 
 | État | Signification | Action proposée |
 |---|---|---|
 | Non saisi | Aucune heure dans le brouillon | Rien à envoyer |
+| À réviser | Du temps observé n'est ni confirmé ni rejeté | Réviser la journée (page Jour) |
 | Prêt | Heures dans le brouillon, jamais envoyées | Soumettre ce jour |
 | Envoi en cours… | Un envoi tourne (un seul à la fois par jour) | Attendre |
 | Envoyé | Écrit et relu dans Forecast, brouillon inchangé | Rien de nouveau à envoyer |

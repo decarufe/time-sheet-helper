@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using TimeSheetHelper.Core.Forecast;
 using TimeSheetHelper.Core.Timesheets;
+using TimeSheetHelper.Engine.Proposals;
 using TimeSheetHelper.Forecast;
 using TimeSheetHelper.Forecast.Submission;
 using TimeSheetHelper.Storage;
@@ -59,15 +60,15 @@ public interface IDaySubmissionService
 
 /// <summary>
 /// The day submission engine. Every write goes through <see cref="ForecastTimesheetWriter"/>, always after a whole read of the day:
-/// a cell already in Forecast is never created again, a read that is not whole writes nothing.
+/// a cell already in Forecast is never created again, a read that is not whole writes nothing. A day whose work time is not all
+/// confirmed or rejected (<see cref="IDayReview"/>) is never sent: <see cref="DayGate.ReviewPending"/>.
 /// </summary>
 public sealed class DaySubmissionService(
     IDbContextFactory<TimeSheetDbContext> dbFactory,
     ForecastTimesheetWriter writer,
     DayLock dayLock,
     TimeProvider timeProvider,
-    ILogger<DaySubmissionService> logger,
-    IInternalTimeRegistrar? internalTime = null) : IDaySubmissionService
+    ILogger<DaySubmissionService> logger) : IDaySubmissionService
 {
     private readonly ConcurrentDictionary<DateOnly, CancellationTokenSource> running = new();
 
@@ -147,7 +148,7 @@ public sealed class DaySubmissionService(
         if (previous is { Status: DayStatus.InProgress, InProgressSinceUtc: { } since }
             && since <= timeProvider.GetUtcNow().UtcDateTime - DayLock.StaleAfter)
             previous = Copy(previous, DayStatus.Partial, previous.Cells);
-        return DayPlanner.Plan(context.WeekStart, date, context.Entries, read, previous, context.Ignored, context.Tasks, capabilities, RestTasks(context));
+        return DayPlanner.Plan(context.WeekStart, date, context.Entries, read, previous, context.Ignored, context.Tasks, capabilities);
     }
 
     public async Task<DaySendResult> SendAsync(
@@ -261,7 +262,7 @@ public sealed class DaySubmissionService(
             var read = await ReadAsync(date, token);
             sent = (context.Previous?.Cells ?? []).GroupBy(c => c.ForecastTaskId).ToDictionary(g => g.Key, g => (g.First().SentHours, g.First().ForecastEntryId));
             plan = DayPlanner.Plan(weekStart, date, context.Entries, read,
-                Copy(context.Previous, lease.PreviousStatus, context.Previous?.Cells ?? []), context.Ignored, context.Tasks, capabilities, RestTasks(context));
+                Copy(context.Previous, lease.PreviousStatus, context.Previous?.Cells ?? []), context.Ignored, context.Tasks, capabilities);
         }
         catch (Exception ex)
         {
@@ -489,8 +490,7 @@ public sealed class DaySubmissionService(
             reread = ForecastDayRead.Unreadable(date, "relecture impossible");
         }
         var basisStatus = reached.Count > 0 ? DayStatus.Sent : lease.PreviousStatus;
-        var final = DayPlanner.Plan(weekStart, date, after.Entries, reread, Copy(context.Previous, basisStatus, Cells(sent)), after.Ignored, after.Tasks, plan.Capabilities,
-            RestTasks(after));
+        var final = DayPlanner.Plan(weekStart, date, after.Entries, reread, Copy(context.Previous, basisStatus, Cells(sent)), after.Ignored, after.Tasks, plan.Capabilities);
 
         if (final.ForecastReadComplete)
         {
@@ -725,7 +725,8 @@ public sealed class DaySubmissionService(
     }
 
     private sealed record DayContext(
-        DateOnly WeekStart, IReadOnlyList<TimesheetEntry> Entries, IReadOnlyDictionary<int, ForecastTask> Tasks, IReadOnlySet<int> Ignored, DaySubmission? Previous);
+        DateOnly WeekStart, IReadOnlyList<TimesheetEntry> Entries, IReadOnlyDictionary<int, ForecastTask> Tasks, IReadOnlySet<int> Ignored, DaySubmission? Previous,
+        decimal UnreviewedHours);
 
     private async Task<DayContext> LoadAsync(DateOnly date, CancellationToken cancellationToken)
     {
@@ -739,7 +740,8 @@ public sealed class DaySubmissionService(
         var previous = await db.DaySubmissions.AsNoTracking().Include(d => d.Cells)
             .FirstOrDefaultAsync(d => d.WeekStart == weekStart && d.Date == date, cancellationToken);
         var entries = draft?.Entries.Where(e => e.Date == date).ToList() ?? [];
-        return new DayContext(weekStart, entries, tasks, SubmissionTaskScope.Effective(tasks.Values, choices), previous);
+        var unreviewed = review is null ? 0m : await review.GetUnreviewedHoursAsync(date, cancellationToken);
+        return new DayContext(weekStart, entries, tasks, SubmissionTaskScope.Effective(tasks.Values, choices), previous, unreviewed);
     }
 
     private static DaySubmission? Copy(DaySubmission? day, DayStatus status, IEnumerable<DaySubmissionCell> cells) =>
@@ -789,7 +791,6 @@ public sealed class DaySubmissionService(
         DayGate.ReadForecastFirst => "Lecture de Forecast incomplète : relisez Forecast avant d'envoyer.",
         DayGate.ResolveConflicts => "Des conflits ou des cellules bloquées sont à régler d'abord.",
         DayGate.InProgress => "Un envoi de ce jour est déjà en cours.",
-        DayGate.ManualPending => "Temps interne à saisir à la main dans Forecast (le serveur Forecast ne peut pas l'écrire), puis relire Forecast.",
         _ => "Prêt à envoyer.",
     };
 }

@@ -14,7 +14,8 @@ public sealed class SubmitPageGadgetTests
         new(
             weekStart,
             Enumerable.Range(0, 7).Select(weekStart.AddDays).Select(d => new DayProposal(
-                d, [], 0m, d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? 0m : 8m, unclassified?.GetValueOrDefault(d) ?? 0m, DayFlag.Ok)).ToList(),
+                d, [], 0m, 0m, d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? 0m : 8m,
+                unclassified?.GetValueOrDefault(d) ?? 0m, unclassified?.GetValueOrDefault(d) ?? 0m, DayFlag.Ok)).ToList(),
             [],
             slots.ToDictionary(p => p.Key, p => p.Value),
             new Dictionary<int, TimeSheetHelper.Core.Forecast.ForecastTask>(),

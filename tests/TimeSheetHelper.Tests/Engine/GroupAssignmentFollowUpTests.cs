@@ -102,7 +102,7 @@ public sealed class GroupAssignmentFollowUpTests : IAsyncLifetime
         Assert.All(overrides, o => Assert.Equal(_support.Id, o.ForecastTaskId));
         var week = await _weeks.GetWeekAsync(Fx.Monday);
         Assert.Empty(week.UnclassifiedGroups);
-        Assert.Equal((1m, 1m), (week.Days[0].TotalHours, week.Days[1].TotalHours));
+        Assert.Equal((1m, 1m), (week.Days[0].ClassifiedHours, week.Days[1].ClassifiedHours));
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class GroupAssignmentFollowUpTests : IAsyncLifetime
         Assert.Empty(await OverridesAsync());
         var week = await _weeks.GetWeekAsync(Fx.Monday);
         Assert.Empty(week.UnclassifiedGroups);
-        Assert.Equal((1m, 1m), (week.Days[0].TotalHours, week.Days[1].TotalHours));
+        Assert.Equal((1m, 1m), (week.Days[0].ClassifiedHours, week.Days[1].ClassifiedHours));
     }
 
     // 2. Semaine soumise pendant l'attente
@@ -310,7 +310,7 @@ public sealed class GroupAssignmentFollowUpTests : IAsyncLifetime
         Assert.Empty(await OverridesAsync());
         Assert.Empty(sut.GetPending(Fx.Monday));
         var week = await _weeks.GetWeekAsync(Fx.Monday);
-        Assert.Equal(1m, week.Days[0].TotalHours);
+        Assert.Equal(1m, week.Days[0].ClassifiedHours);
         Assert.Empty(week.UnclassifiedGroups);
     }
 
@@ -343,7 +343,7 @@ public sealed class GroupAssignmentFollowUpTests : IAsyncLifetime
         var kept = Assert.Single(await OverridesAsync());
         Assert.Equal((Fx.Mon(9, 45), _support.Id), (kept.SlotStartUtc, kept.ForecastTaskId));
         var week = await _weeks.GetWeekAsync(Fx.Monday);
-        Assert.Equal(1m, week.Days[0].TotalHours);
+        Assert.Equal(1m, week.Days[0].ClassifiedHours);
         Assert.Empty(week.UnclassifiedGroups);
         Assert.Empty(sut.GetPending(Fx.Monday));
     }

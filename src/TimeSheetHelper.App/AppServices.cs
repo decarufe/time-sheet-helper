@@ -7,6 +7,7 @@ using TimeSheetHelper.Core;
 using TimeSheetHelper.Core.Activities;
 using TimeSheetHelper.Core.Secrets;
 using TimeSheetHelper.Engine;
+using TimeSheetHelper.Engine.Proposals;
 using TimeSheetHelper.Forecast;
 using TimeSheetHelper.Storage;
 
@@ -61,5 +62,7 @@ public static class AppServices
         await using var db = await services.GetRequiredService<IDbContextFactory<TimeSheetDbContext>>().CreateDbContextAsync();
         await db.Database.MigrateAsync();
         await IgnoredTask.EnsureAsync(db, services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime);
+        // Only confirmed time is sent now: the days sent before keep what they sent (once).
+        await services.GetRequiredService<SentDaysConfirmation>().ApplyAsync();
     }
 }
