@@ -106,7 +106,7 @@ public sealed class SlotRemovalEdgeCaseTests : IAsyncLifetime
 
         Assert.Equal(new SlotRemovalResult(4, 1, 0), result);
         var week = await _sut.GetWeekAsync(Fx.Monday);
-        Assert.Equal((0m, 1m), (week.Days[0].TotalHours, week.Days[1].TotalHours));
+        Assert.Equal((0m, 1m), (week.Days[0].ClassifiedHours, week.Days[1].ClassifiedHours));
         Assert.Equal(SlotKind.Activity, (await SlotAsync(Tuesday, Fx.Local(Tuesday, 9))).Kind);
         Assert.Equal(1, await ActivityCountAsync());
     }
@@ -155,7 +155,7 @@ public sealed class SlotRemovalEdgeCaseTests : IAsyncLifetime
         var slot = await SlotAsync(Fx.Monday, Fx.Mon(9));
         Assert.Equal(SlotKind.Removed, slot.Kind);
         Assert.Empty(slot.Evidence);
-        Assert.Equal(0.75m, (await _sut.GetWeekAsync(Fx.Monday)).Days[0].TotalHours);
+        Assert.Equal(0.75m, (await _sut.GetWeekAsync(Fx.Monday)).Days[0].ClassifiedHours);
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class SlotRemovalEdgeCaseTests : IAsyncLifetime
         Assert.Equal(SlotKind.Removed, (await SlotAsync(Fx.Monday, Fx.Mon(9))).Kind);
         Assert.Equal(SlotKind.Activity, (await SlotAsync(Fx.Monday, Fx.Mon(9, 15))).Kind);
         Assert.Equal(SlotKind.Activity, (await SlotAsync(Fx.Monday, Fx.Mon(9, 45))).Kind);
-        Assert.Equal(0.75m, (await _sut.GetWeekAsync(Fx.Monday)).Days[0].TotalHours);
+        Assert.Equal(0.75m, (await _sut.GetWeekAsync(Fx.Monday)).Days[0].ClassifiedHours);
     }
 
     [Fact]

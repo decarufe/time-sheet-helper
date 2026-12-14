@@ -245,6 +245,24 @@ a.button:hover {
     font-size: 0.85rem;
 }
 
+/* Observed time (from activity) and time still to review, under the confirmed total. */
+.totals .observed,
+.totals .to-review {
+    font-size: 0.85rem;
+}
+
+.totals .observed {
+    color: var(--muted);
+}
+
+.totals .to-review {
+    font-weight: 600;
+}
+
+.task-hours .hours {
+    text-align: right;
+}
+
 .task-hours {
     flex: 1;
     min-width: 240px;

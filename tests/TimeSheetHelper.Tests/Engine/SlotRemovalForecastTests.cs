@@ -53,6 +53,7 @@ public sealed class SlotRemovalForecastTests : IAsyncLifetime
     public async Task A_removed_slot_is_left_out_of_the_hours_registered_in_forecast_even_when_the_draft_was_built_before()
     {
         await _host.AddActivitiesAsync(Code(Fx.Mon(9), Fx.Mon(10), "contoso/api"));
+        await _host.ConfirmPredictionsAsync(Fx.Monday);
         Assert.Equal(1m, Assert.Single((await _sut.RebuildDraftAsync(Fx.Monday)).Draft.Entries).Hours);
 
         await _sut.RemoveSlotsAsync([Fx.Mon(9, 15)]);
@@ -71,6 +72,7 @@ public sealed class SlotRemovalForecastTests : IAsyncLifetime
         await _host.AddActivitiesAsync(
             Code(Fx.Mon(9), Fx.Mon(10), "contoso/api"),
             Code(Fx.Mon(11), Fx.Mon(12), "fabrikam/web"));
+        await _host.ConfirmPredictionsAsync(Fx.Monday);
         await _sut.RemoveSlotsAsync([Fx.Mon(11), Fx.Mon(11, 15), Fx.Mon(11, 30), Fx.Mon(11, 45)]);
 
         var draft = (await _sut.RebuildDraftAsync(Fx.Monday)).Draft;
@@ -104,6 +106,7 @@ public sealed class SlotRemovalForecastTests : IAsyncLifetime
         await _host.AddActivitiesAsync(Code(Fx.Mon(9), Fx.Mon(10), "contoso/api"));
 
         await _sut.AssignSlotStartsAsync([Fx.Mon(9, 15)], null);
+        await _host.ConfirmPredictionsAsync(Fx.Monday);
         var draft = (await _sut.RebuildDraftAsync(Fx.Monday)).Draft;
         var report = await Writer().FillWeekAsync(draft, ForecastSubmitMode.Fill);
 

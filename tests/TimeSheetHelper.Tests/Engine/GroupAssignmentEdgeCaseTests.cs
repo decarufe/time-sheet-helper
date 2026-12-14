@@ -128,7 +128,7 @@ public sealed class GroupAssignmentEdgeCaseTests : IAsyncLifetime
         var kept = Assert.Single(await OverridesAsync());
         Assert.Equal((Fx.Mon(9, 45), _support.Id), (kept.SlotStartUtc, kept.ForecastTaskId));
         var week = await _weeks.GetWeekAsync(Fx.Monday);
-        Assert.Equal(1m, week.Days[0].TotalHours);       // nothing fell back to unclassified
+        Assert.Equal(1m, week.Days[0].ClassifiedHours);       // nothing fell back to unclassified
         Assert.Empty(week.UnclassifiedGroups);
         Assert.Empty(_sut.GetPending(Fx.Monday));
     }
@@ -316,7 +316,7 @@ public sealed class GroupAssignmentEdgeCaseTests : IAsyncLifetime
         Assert.All(await OverridesAsync(), o => Assert.Equal(_support.Id, o.ForecastTaskId));
         Assert.Equal(4, (await OverridesAsync()).Count);
         var week = await _weeks.GetWeekAsync(Fx.Monday);
-        Assert.Equal(1m, week.Days[0].TotalHours);
+        Assert.Equal(1m, week.Days[0].ClassifiedHours);
         Assert.Empty(week.UnclassifiedGroups);
     }
 }

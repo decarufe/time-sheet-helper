@@ -26,7 +26,8 @@ public sealed class SessionGapState(Func<DateTime>? utcNow = null)
 
     /// <summary>The gaps born from the local draft (they exist without a simulation); the others come from Forecast's answer.</summary>
     public static bool IsLocal(SubmissionGapType type) =>
-        type is SubmissionGapType.UnclassifiedRemaining or SubmissionGapType.DayBelowTarget or SubmissionGapType.DayAboveTarget;
+        type is SubmissionGapType.UnreviewedRemaining or SubmissionGapType.UnclassifiedRemaining
+            or SubmissionGapType.DayBelowTarget or SubmissionGapType.DayAboveTarget;
 
     /// <summary>The situation a decision to ignore was made on: it no longer holds when the hours or the explanation change.</summary>
     public static string SignatureOf(SubmissionGap gap) => $"{gap.ExpectedHours}|{gap.ForecastHours}|{gap.Message}";

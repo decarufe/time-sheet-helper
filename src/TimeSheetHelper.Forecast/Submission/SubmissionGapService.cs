@@ -121,7 +121,7 @@ public sealed class SubmissionGapService : ISubmissionGapService
         };
     }
 
-    // ── Local gaps: unclassified work and days away from the objective ──────────────────────────────
+    // ── Local gaps: unreviewed work and days away from the objective ──────────────────────────────
 
     private static IEnumerable<SubmissionGap> LocalGaps(SubmissionDraftContext context, Dictionary<DateOnly, decimal> totals, decimal weekTotal)
     {
@@ -129,25 +129,35 @@ public sealed class SubmissionGapService : ISubmissionGapService
         {
             var total = totals.GetValueOrDefault(day.Date);
 
-            if (day.UnclassifiedHours > 0)
+            // Unclassified time is unreviewed too: older callers may give only the unclassified hours.
+            var unreviewed = Math.Max(day.UnreviewedHours, day.UnclassifiedHours);
+            if (unreviewed > 0)
             {
                 yield return new SubmissionGap
                 {
-                    Id = IdOf(SubmissionGapType.UnclassifiedRemaining, null, day.Date),
-                    Type = SubmissionGapType.UnclassifiedRemaining,
-                    Severity = SubmissionGapSeverity.ToVerify,
+                    Id = IdOf(SubmissionGapType.UnreviewedRemaining, null, day.Date),
+                    Type = SubmissionGapType.UnreviewedRemaining,
+                    Severity = SubmissionGapSeverity.Blocking,
                     Date = day.Date,
-                    Title = $"{Hours(day.UnclassifiedHours)} non classées",
-                    Message = $"{Hours(day.UnclassifiedHours)} de travail du {DayName(day.Date)} n'ont pas de tâche : elles ne seront pas saisies dans Forecast.",
-                    Actions =
-                    [
-                        new(SubmissionGapResolution.ReclassifySlots, IsRecommended: true),
-                        new(SubmissionGapResolution.MarkNotWork),
-                        new(SubmissionGapResolution.ViewDaySlots),
-                    ],
+                    Title = $"{Hours(unreviewed)} à réviser",
+                    Message = $"{Hours(unreviewed)} de travail observé le {DayName(day.Date)} ne sont ni confirmées ni rejetées"
+                        + (day.UnclassifiedHours > 0 ? $" (dont {Hours(day.UnclassifiedHours)} sans tâche)" : "")
+                        + " : seul le temps confirmé est envoyé, et la journée ne peut pas l'être tant qu'il reste du temps à réviser.",
+                    Actions = day.UnclassifiedHours > 0
+                        ?
+                        [
+                            new(SubmissionGapResolution.ViewDaySlots, IsRecommended: true),
+                            new(SubmissionGapResolution.ReclassifySlots),
+                            new(SubmissionGapResolution.MarkNotWork),
+                        ]
+                        :
+                        [
+                            new(SubmissionGapResolution.ViewDaySlots, IsRecommended: true),
+                            new(SubmissionGapResolution.MarkNotWork),
+                        ],
                     Preview = new SubmissionGapPreview(
-                        "Si ces heures reçoivent une tâche",
-                        null, null, total, total + day.UnclassifiedHours, weekTotal, weekTotal + day.UnclassifiedHours),
+                        "Si ce temps est confirmé",
+                        null, null, total, total + unreviewed, weekTotal, weekTotal + unreviewed),
                 };
             }
 
@@ -166,11 +176,11 @@ public sealed class SubmissionGapService : ISubmissionGapService
                 Date = day.Date,
                 Title = below ? $"{DayName(day.Date)} sous l'objectif" : $"{DayName(day.Date)} au-dessus de l'objectif",
                 Message = below
-                    ? $"Le {DayName(day.Date)}, {Hours(total)} sont prévues pour un objectif de {Hours(day.TargetHours)} (il manque {Hours(-diff)})"
-                      + (day.UnclassifiedHours > 0 ? $", dont {Hours(day.UnclassifiedHours)} de travail non classé." : ".")
+                    ? $"Le {DayName(day.Date)}, {Hours(total)} sont confirmées pour un objectif de {Hours(day.TargetHours)} (il manque {Hours(-diff)})"
+                      + (unreviewed > 0 ? $" ; {Hours(unreviewed)} de travail restent à réviser." : ".")
                     : day.TargetHours <= 0
-                        ? $"Des heures ({Hours(total)}) sont prévues le {DayName(day.Date)}, jour sans objectif."
-                        : $"Le {DayName(day.Date)}, {Hours(total)} sont prévues pour un objectif de {Hours(day.TargetHours)} (+{Hours(diff)}).",
+                        ? $"Des heures ({Hours(total)}) sont confirmées le {DayName(day.Date)}, jour sans objectif."
+                        : $"Le {DayName(day.Date)}, {Hours(total)} sont confirmées pour un objectif de {Hours(day.TargetHours)} (+{Hours(diff)}).",
                 ExpectedHours = day.TargetHours,
                 DeltaHours = diff,
                 Actions = [new(SubmissionGapResolution.ViewDaySlots, IsRecommended: true)],

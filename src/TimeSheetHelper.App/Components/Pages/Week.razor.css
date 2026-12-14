@@ -280,6 +280,18 @@ tfoot td {
   font-style: italic;
 }
 
+/* Time neither confirmed nor rejected: a day holding some cannot be sent. */
+.unreviewed-row th,
+.unreviewed-row td,
+.unreviewed-row a {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+
+.cell.to-review .cell-copy {
+  text-decoration: underline dotted var(--warn-text);
+}
+
 .totals-row th,
 .totals-row td {
   font-weight: 600;

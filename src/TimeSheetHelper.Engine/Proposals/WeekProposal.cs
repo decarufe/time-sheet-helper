@@ -11,29 +11,40 @@ public enum DayFlag
 {
     Ok,
 
-    /// <summary>Classified hours below the target: missing time or unclassified groups.</summary>
+    /// <summary>Confirmed hours below the target: missing, unreviewed or unclassified time.</summary>
     UnderTarget,
 
-    /// <summary>Classified hours above the target.</summary>
+    /// <summary>Confirmed hours above the target.</summary>
     OverTarget,
 }
 
-/// <param name="Notes">Distinct comments given when assigning the slots of this task, joined; null when there are none.</param>
-public sealed record DayTaskHours(int ForecastTaskId, decimal Hours, string? Notes = null);
+/// <summary>Hours of one task on one day (multiples of 0.25).</summary>
+/// <param name="ConfirmedHours">Slots the user confirmed on the task: the only hours written to the draft and sent to Forecast.</param>
+/// <param name="ObservedHours">Slots the activity alone gives to the task, reviewed or not.</param>
+/// <param name="PendingHours">Slots predicted on the task, neither confirmed nor rejected yet.</param>
+/// <param name="Notes">Distinct comments of the confirmed slots of this task, joined; null when there are none.</param>
+public sealed record DayTaskHours(int ForecastTaskId, decimal ConfirmedHours, decimal ObservedHours, decimal PendingHours = 0, string? Notes = null);
 
-/// <param name="Tasks">Hours per classified task (multiples of 0.25).</param>
-/// <param name="TotalHours">Sum of <paramref name="Tasks"/>.</param>
-/// <param name="UnclassifiedHours">Work time whose group has no task yet (not in the draft).</param>
+/// <param name="Tasks">Hours per task, confirmed or observed (multiples of 0.25).</param>
+/// <param name="ConfirmedHours">Sum of the confirmed hours of <paramref name="Tasks"/>: what the draft holds.</param>
+/// <param name="ObservedHours">Work time the activity shows, classified or not, reviewed or not.</param>
+/// <param name="UnreviewedHours">Work time neither confirmed nor rejected: while some is left the day cannot be sent.</param>
+/// <param name="UnclassifiedHours">Unreviewed work time whose group has no task yet (part of <paramref name="UnreviewedHours"/>).</param>
 public sealed record DayProposal(
     DateOnly Date,
     IReadOnlyList<DayTaskHours> Tasks,
-    decimal TotalHours,
+    decimal ConfirmedHours,
+    decimal ObservedHours,
     decimal TargetHours,
+    decimal UnreviewedHours,
     decimal UnclassifiedHours,
     DayFlag Flag)
 {
-    /// <summary>Positive when hours are missing to reach the target.</summary>
-    public decimal Gap => TargetHours - TotalHours;
+    /// <summary>Positive when confirmed hours are missing to reach the target.</summary>
+    public decimal Gap => TargetHours - ConfirmedHours;
+
+    /// <summary>Every work slot of the day was confirmed or rejected.</summary>
+    public bool IsReviewed => UnreviewedHours == 0;
 }
 
 /// <summary>Unclassified group of the week with its time and the classifier suggestion, if any.</summary>
@@ -55,8 +66,10 @@ public sealed record WeekProposal(
     IReadOnlyDictionary<int, ForecastTask> Tasks,
     bool IsSubmitted)
 {
-    public decimal TotalHours => Days.Sum(d => d.TotalHours);
+    public decimal ConfirmedHours => Days.Sum(d => d.ConfirmedHours);
+    public decimal ObservedHours => Days.Sum(d => d.ObservedHours);
     public decimal TargetHours => Days.Sum(d => d.TargetHours);
+    public decimal UnreviewedHours => Days.Sum(d => d.UnreviewedHours);
     public decimal UnclassifiedHours => Days.Sum(d => d.UnclassifiedHours);
 }
 

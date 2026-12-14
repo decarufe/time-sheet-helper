@@ -204,7 +204,7 @@ public class ShellFormatTests
 
     [Theory]
     [InlineData(DayBadge.Empty, "Non saisi", "none", "ring")]
-    [InlineData(DayBadge.Draft, "Brouillon", "warn", "warn")]
+    [InlineData(DayBadge.Draft, "À réviser", "warn", "warn")]
     [InlineData(DayBadge.Gap, "Écart", "warn", "warn")]
     [InlineData(DayBadge.Ready, "Prêt", "ok", "check")]
     [InlineData(DayBadge.Sent, "Envoyé", "ok", "check")]

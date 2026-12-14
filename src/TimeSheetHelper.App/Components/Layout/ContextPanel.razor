@@ -28,10 +28,11 @@
                         var current = RelativePath.Equals(route, StringComparison.OrdinalIgnoreCase);
                         var tone = day.Summary is { } d ? ShellFormat.DotTone(d.Badge) : "none";
                         var state = day.Summary is { } st ? ShellFormat.BadgeLabel(st.Badge) : "Chargement";
-                        var hours = day.Summary is { } h ? ShellFormat.HoursOf(h.ClassifiedHours, h.TargetHours) : "—";
+                        var hours = day.Summary is { } h ? ShellFormat.HoursOf(h.ConfirmedHours, h.TargetHours) : "—";
+                        var detail = day.Summary is { } dd ? ShellFormat.HoursDetail(dd.ConfirmedHours, dd.ObservedHours, dd.TargetHours, dd.UnreviewedHours) : null;
                         var isToday = day.Date == Today;
                         <li>
-                            <a class="ctx-day @(current ? "current" : null)" href="@route" title="@state"
+                            <a class="ctx-day @(current ? "current" : null)" href="@route" title="@(detail is null ? state : $"{state} · {detail}")"
                                aria-current="@(current ? "page" : null)" @onclick="LinkClicked">
                                 <span class="day-dot @tone" aria-hidden="true"><Icon Name="@ShellFormat.DotIcon(tone)" Small /></span>
                                 <span class="ctx-day-name">
@@ -41,15 +42,27 @@
                                         <span class="badge info today-tag">aujourd'hui</span>
                                     }
                                 </span>
-                                <span class="visually-hidden">, @state,</span>
-                                <span class="ctx-day-hours">@hours</span>
+                                <span class="visually-hidden">, @state, @detail</span>
+                                <span class="ctx-day-hours" aria-hidden="true">
+                                    @hours
+                                    @if (day.Summary is { } obs)
+                                    {
+                                        <span class="observed-hours">@ShellFormat.Observed(obs.ObservedHours)</span>
+                                    }
+                                </span>
                             </a>
                         </li>
                     }
                 </ul>
-                <p class="ctx-total">
-                    <span>Total</span>
-                    <strong>@(Summary is { } total ? ShellFormat.HoursOf(total.ClassifiedHours, total.WeeklyTargetHours) : "—")</strong>
+                <p class="ctx-total" title="@(Summary is { } t ? ShellFormat.HoursDetail(t.ConfirmedHours, t.ObservedHours, t.WeeklyTargetHours, t.UnreviewedHours) : null)">
+                    <span>Total confirmé</span>
+                    <strong>
+                        @(Summary is { } total ? ShellFormat.HoursOf(total.ConfirmedHours, total.WeeklyTargetHours) : "—")
+                        @if (Summary is { } totalObs)
+                        {
+                            <span class="observed-hours">@ShellFormat.Observed(totalObs.ObservedHours)</span>
+                        }
+                    </strong>
                 </p>
                 break;
 
@@ -59,11 +72,10 @@
                 <h3 class="ctx-sub">Liste de vérification</h3>
                 @if (Summary is { } s)
                 {
-                    var unclassified = s.Days.Sum(d => d.UnclassifiedHours);
                     <ul class="ctx-checks">
-                        @Check(unclassified == 0, unclassified == 0 ? "Toutes les heures sont classées" : $"{ShellFormat.Hours(unclassified)} à classer", "Dans Jour ou Semaine")
+                        @Check(s.UnreviewedHours == 0, s.UnreviewedHours == 0 ? "Tout le temps observé est révisé" : $"{ShellFormat.Hours(s.UnreviewedHours)} à réviser", "Confirmer ou rejeter, dans Jour ou Semaine")
                         @Check(s.BlockingGapCount == 0, s.BlockingGapCount switch { 0 => "Aucun écart bloquant", 1 => "1 écart bloquant", var n => $"{n} écarts bloquants" }, "À régler dans Semaine")
-                        @Check(s.ClassifiedHours >= s.WeeklyTargetHours, ShellFormat.HoursOf(s.ClassifiedHours, s.WeeklyTargetHours), "Objectif hebdomadaire, non bloquant")
+                        @Check(s.ConfirmedHours >= s.WeeklyTargetHours, $"{ShellFormat.HoursOf(s.ConfirmedHours, s.WeeklyTargetHours)} confirmées ({ShellFormat.Observed(s.ObservedHours)})", "Objectif hebdomadaire, non bloquant")
                         @Check(s.IsSubmitted, s.IsSubmitted ? "Semaine envoyée" : "Pas encore envoyée", null)
                     </ul>
                 }

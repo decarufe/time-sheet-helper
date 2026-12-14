@@ -18,6 +18,14 @@ internal static class ShellFormat
     /// <summary>"36 h / 40 h".</summary>
     public static string HoursOf(decimal hours, decimal target) => $"{hours.ToString("0.##", French)} h / {Hours(target)}";
 
+    /// <summary>Short observed time shown next to the confirmed time: "obs. 7,5 h".</summary>
+    public static string Observed(decimal observed) => TimesheetUi.ObservedShort(observed);
+
+    /// <summary>Spoken and tooltip form: "6 h confirmées sur 8 h, 7,5 h observées, 1,5 h à réviser".</summary>
+    public static string HoursDetail(decimal confirmed, decimal observed, decimal target, decimal unreviewed) =>
+        $"{Hours(confirmed)} confirmées sur {Hours(target)}, {Hours(observed)} observées"
+        + (unreviewed > 0 ? $", {Hours(unreviewed)} à réviser" : "");
+
     public static int WeekNumber(DateOnly weekStart) => ISOWeek.GetWeekOfYear(weekStart.ToDateTime(TimeOnly.MinValue));
 
     /// <summary>"13–17 juil." or "29 sept. – 3 oct." (Monday to Friday).</summary>
@@ -42,7 +50,7 @@ internal static class ShellFormat
 
     public static string BadgeLabel(DayBadge badge) => badge switch
     {
-        DayBadge.Draft => "Brouillon",
+        DayBadge.Draft => "À réviser",
         DayBadge.Gap => "Écart",
         DayBadge.Ready => "Prêt",
         DayBadge.Sent => "Envoyé",

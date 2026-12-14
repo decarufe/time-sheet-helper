@@ -47,9 +47,12 @@ public sealed class WeekService(
     RuleEvaluator ruleEvaluator,
     PredictionFeedback feedback)
 {
-    /// <summary>Week proposal (Monday of <paramref name="monday"/>'s week). Classifies new groups when Claude is enabled.</summary>
-    public Task<WeekProposal> GetWeekAsync(DateOnly monday, CancellationToken cancellationToken = default) =>
-        builder.BuildAsync(monday, classifyMissing: true, cancellationToken);
+    /// <summary>
+    /// Week proposal (Monday of <paramref name="monday"/>'s week). Classifies new groups when Claude is enabled, unless
+    /// <paramref name="classifyMissing"/> is false (a live refresh reads the classifier cache only).
+    /// </summary>
+    public Task<WeekProposal> GetWeekAsync(DateOnly monday, CancellationToken cancellationToken = default, bool classifyMissing = true) =>
+        builder.BuildAsync(monday, classifyMissing, cancellationToken);
 
     public Task<DayTimeline> GetDayTimelineAsync(DateOnly day, CancellationToken cancellationToken = default) =>
         builder.BuildDayAsync(day, cancellationToken);
@@ -287,9 +290,12 @@ public sealed class WeekService(
     }
 
     /// <summary>Recomputes the week and writes it to the draft, unless the draft was already submitted.</summary>
-    public async Task<DraftSaveResult> RebuildDraftAsync(DateOnly monday, CancellationToken cancellationToken = default)
+    /// <param name="classifyMissing">
+    /// False reads the classification cache only (no call to the classifier): the draft holds confirmed time only, which never depends on it.
+    /// </param>
+    public async Task<DraftSaveResult> RebuildDraftAsync(DateOnly monday, CancellationToken cancellationToken = default, bool classifyMissing = true)
     {
-        var proposal = await builder.BuildAsync(monday, classifyMissing: true, cancellationToken);
+        var proposal = await builder.BuildAsync(monday, classifyMissing, cancellationToken);
         return await builder.SaveDraftAsync(proposal, cancellationToken);
     }
 

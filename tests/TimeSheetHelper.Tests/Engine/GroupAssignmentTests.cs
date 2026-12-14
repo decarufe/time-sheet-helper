@@ -52,7 +52,7 @@ public sealed class GroupAssignmentTests : IAsyncLifetime
     private async Task<(decimal Classified, bool GroupStillListed)> WeekStateAsync()
     {
         var week = await _weeks.GetWeekAsync(Fx.Monday);
-        return (week.Days[0].TotalHours, week.UnclassifiedGroups.Any(g => g.Key == Group));
+        return (week.Days[0].ClassifiedHours, week.UnclassifiedGroups.Any(g => g.Key == Group));
     }
 
     [Fact]
@@ -252,8 +252,8 @@ public sealed class GroupAssignmentTests : IAsyncLifetime
 
         var group = Assert.Single(week.UnclassifiedGroups);
         Assert.Equal((Group, 60), (group.Key, group.Minutes));
-        Assert.Equal(1m, week.Days[0].TotalHours);   // Monday kept
-        Assert.Equal(0m, week.Days[1].TotalHours);
+        Assert.Equal(1m, week.Days[0].ClassifiedHours);   // Monday kept
+        Assert.Equal(0m, week.Days[1].ClassifiedHours);
 
         var next = await _sut.AssignAsync(Fx.Monday, Group, _dev.Id);
         Assert.NotEqual(pending.Id, next!.Id);

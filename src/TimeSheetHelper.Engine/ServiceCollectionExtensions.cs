@@ -30,6 +30,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<CorrectionLearner>();
         services.AddSingleton<PredictionFeedback>();
         services.AddSingleton<WeekProposalBuilder>();
+        services.AddSingleton<IDayReview>(sp => sp.GetRequiredService<WeekProposalBuilder>());
+        services.AddSingleton<SentDaysConfirmation>();
         services.AddSingleton<WeekService>();
         services.AddSingleton<GroupAssignmentService>();
         services.AddSingleton<WorkNoteStore>();

@@ -21,6 +21,13 @@ public static class WeekGridLabels
     public static string? CellTooltip(string? notes) =>
         string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
 
+    /// <summary>
+    /// The tooltip of an hours cell: its confirmed, observed and unreviewed time, then its comments when there are some.
+    /// Only the confirmed time is sent to Forecast.
+    /// </summary>
+    public static string CellTitle(decimal confirmed, decimal observed, decimal unreviewed, string? notes) =>
+        TimesheetUi.HoursDetail(confirmed, observed, unreviewed) + (CellTooltip(notes) is { } text ? $"\n{text}" : "");
+
     /// <summary>What a click on an hours cell reports.</summary>
     public static string CopiedMessage(string? notes) =>
         CellTooltip(notes) is { } text ? $"Commentaire copié : « {text} »" : "Aucun commentaire à copier pour cette cellule.";

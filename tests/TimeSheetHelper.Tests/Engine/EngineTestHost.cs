@@ -135,6 +135,18 @@ internal sealed class EngineTestHost : IAsyncDisposable
         await db.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// The user confirms every slot the engine predicted on a task that day (as the ✓ of the day view does): only confirmed time
+    /// reaches the draft and Forecast.
+    /// </summary>
+    public async Task ConfirmPredictionsAsync(DateOnly day)
+    {
+        var weeks = Get<WeekService>();
+        var timeline = await weeks.GetDayTimelineAsync(day);
+        foreach (var byTask in timeline.Slots.Where(s => s.IsPending && s.TaskId is not null).GroupBy(s => s.TaskId!.Value))
+            await weeks.AssignSlotStartsAsync(byTask.Select(s => s.SlotStartUtc).ToList(), byTask.Key);
+    }
+
     public async ValueTask DisposeAsync()
     {
         await Services.DisposeAsync();

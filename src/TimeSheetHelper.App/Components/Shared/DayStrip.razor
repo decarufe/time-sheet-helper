@@ -15,7 +15,13 @@
                         }
                     </span>
                     <span class="badge @day.State.Tone ds-chip"><Icon Name="@day.State.Icon" Small="true" /><span>@day.State.Label</span></span>
-                    <span class="ds-hours">@HoursLabel(day)</span>
+                    <span class="ds-hours" title="Confirmé (envoyé) / objectif ; observé d'après l'activité">
+                        @HoursLabel(day)
+                        @if (day.ObservedHours is { } observed)
+                        {
+                            <span class="observed-hours">@TimesheetUi.ObservedShort(observed)</span>
+                        }
+                    </span>
                 </button>
             </li>
         }

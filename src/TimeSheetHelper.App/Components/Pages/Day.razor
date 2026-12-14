@@ -19,6 +19,7 @@
 @inject NavigationManager Nav
 @inject ShellState Shell
 @inject INavSummaryService NavSummaries
+@inject TimesheetChangeNotifier Changes
 @inject ILogger<Day> Logger
 
 <PageTitle>Jour — Time Sheet Helper</PageTitle>
@@ -64,9 +65,14 @@
         <div class="day-body">
             <div class="day-main">
                 <section class="summary" aria-label="Résumé de la journée">
-                    <div class="totals @FlagClass">
+                    <div class="totals @FlagClass" title="@TimesheetUi.HoursDetail(TotalHours, ObservedHours, UnreviewedHours)">
                         <span class="big">@TimesheetUi.Hours(TotalHours) h</span>
-                        <span class="muted">sur @TimesheetUi.Hours(TargetHours) h visées</span>
+                        <span class="muted">confirmées sur @TimesheetUi.Hours(TargetHours) h visées</span>
+                        <span class="observed">@TimesheetUi.Hours(ObservedHours) h observées</span>
+                        @if (UnreviewedHours > 0)
+                        {
+                            <span class="to-review" title="Ni confirmées ni rejetées : la journée ne peut pas être envoyée tant qu'il en reste">@TimesheetUi.Hours(UnreviewedHours) h à réviser</span>
+                        }
                         @if (TotalHours < TargetHours)
                         {
                             <span class="gap">il manque @TimesheetUi.Hours(TargetHours - TotalHours) h</span>
@@ -77,12 +83,16 @@
                         }
                     </div>
                     <ul class="task-hours">
-                        @foreach (var (taskId, hours) in taskHours)
+                        @foreach (var task in taskHours)
                         {
+                            var taskId = task.ForecastTaskId;
                             <li style="@TimesheetUi.TaskStyle(taskId)" title="@TaskTip(taskId)">
                                 <span class="swatch" aria-hidden="true"></span>
                                 <span class="name">@TaskName(taskId)</span>
-                                <span class="hours">@TimesheetUi.Hours(hours) h</span>
+                                <span class="hours @(task.PendingHours > 0 ? "to-review" : null)" title="@TimesheetUi.HoursDetail(task.ConfirmedHours, task.ObservedHours, task.PendingHours)">
+                                    @TimesheetUi.Hours(task.ConfirmedHours) h
+                                    <span class="observed-hours">@TimesheetUi.ObservedShort(task.ObservedHours)</span>
+                                </span>
                                 @if (TaskNotes(taskId) is { } notes)
                                 {
                                     <span class="task-note">@notes</span>
@@ -93,7 +103,7 @@
                         {
                             <li class="unclassified">
                                 <span class="swatch" aria-hidden="true"></span>
-                                <span class="name">Non classé</span>
+                                <span class="name">Non classé (à réviser)</span>
                                 <span class="hours">@TimesheetUi.Hours(unclassifiedHours) h</span>
                             </li>
                         }
@@ -292,10 +302,12 @@
 
     private DateOnly day = DateOnly.FromDateTime(DateTime.Today);
     private ShellWeekSync weekSync = default!;
+    private LiveRefresh? liveRefresh;
     private DayTimeline? timeline;
     private List<VisibleSlot> visible = [];
-    private List<(int TaskId, decimal Hours)> taskHours = [];
+    private IReadOnlyList<DayTaskHours> taskHours = [];
     private decimal unclassifiedHours;
+    private DayProposal? summary;
     private bool showWholeDay;
     private bool submitted;
     private string? loadError;
@@ -317,7 +329,12 @@
         ? "./"
         : $"./?semaine={TimesheetUi.IsoDate(TimesheetUi.WeekStartOf(day))}";
 
-    private decimal TotalHours => taskHours.Sum(t => t.Hours);
+    /// <summary>Confirmed hours: the only ones sent.</summary>
+    private decimal TotalHours => summary?.ConfirmedHours ?? 0;
+
+    private decimal ObservedHours => summary?.ObservedHours ?? 0;
+
+    private decimal UnreviewedHours => summary?.UnreviewedHours ?? 0;
 
     private string? TaskNotes(int taskId)
     {
@@ -337,12 +354,24 @@
 
     // A week chosen in the shell header opens the same weekday of that week, or today for the current week
     // (the shell "Aujourd'hui" button replaces the page one).
-    protected override void OnInitialized() =>
+    protected override void OnInitialized()
+    {
         weekSync = new ShellWeekSync(Shell, week => _ = InvokeAsync(() =>
         {
             if (weekSync.IsPending && weekSync.Shown is { } shown)
                 GoTo(week == TimesheetUi.WeekStartOf(Today) ? Today : day.AddDays(week.DayNumber - shown.DayNumber));
         }));
+        liveRefresh = new LiveRefresh(Changes, () => _ = InvokeAsync(RefreshLiveAsync));
+    }
+
+    /// <summary>The timesheet changed (new activity, a confirmation in another window...): the slots and totals follow; the selection stays.</summary>
+    private async Task RefreshLiveAsync()
+    {
+        if (busy || timeline is null || weekSync.IsPending)
+            return;
+        await LoadAsync(live: true);
+        StateHasChanged();
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -361,7 +390,8 @@
         await LoadAsync();
     }
 
-    private async Task LoadAsync()
+    /// <param name="live">A refresh on a change: a failure keeps the day on screen.</param>
+    private async Task LoadAsync(bool live = false)
     {
         try
         {
@@ -375,15 +405,16 @@
                     .AnyAsync(d => d.WeekStart == weekStart && d.SubmittedUtc != null);
             }
 
-            taskHours = loaded.Slots
-                .Where(s => s.IsClassified)
-                .GroupBy(s => s.TaskId!.Value)
-                .Select(g => (g.Key, g.Count() * 0.25m))
-                .OrderByDescending(t => t.Item2)
-                .ToList();
-            unclassifiedHours = loaded.Slots.Count(s => s.IsWork && s.TaskId is null) * 0.25m;
+            summary = WeekProposalBuilder.Summarize(day, loaded.Slots, TargetHours);
+            // "Ignoré" is rejected time: not a line of the day.
+            taskHours = summary.Tasks.Where(t => !(loaded.Tasks.GetValueOrDefault(t.ForecastTaskId)?.IsIgnored ?? false)).ToList();
+            unclassifiedHours = summary.UnclassifiedHours;
             timeline = loaded;
             ComputeVisible();
+        }
+        catch (Exception ex) when (live)
+        {
+            Logger.LogWarning(ex, "Live refresh of day {Day} failed", day);
         }
         catch (Exception ex)
         {
@@ -459,7 +490,11 @@
         Nav.NavigateTo($"jour/{TimesheetUi.IsoDate(target)}");
     }
 
-    public void Dispose() => weekSync?.Dispose();
+    public void Dispose()
+    {
+        weekSync?.Dispose();
+        liveRefresh?.Dispose();
+    }
 
     // Selection
 

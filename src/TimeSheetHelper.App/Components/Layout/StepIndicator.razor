@@ -63,15 +63,15 @@
         if (s.IsSubmitted)
             return new("done", step == NavStep.Submit ? "tout envoyé" : "terminé", "terminé");
 
-        var unclassified = s.Days.Sum(d => d.UnclassifiedHours);
-        var entered = s.ClassifiedHours > 0 && unclassified == 0;
+        // Entering is done once every observed slot is confirmed or rejected: only confirmed time is sent.
+        var entered = s.ConfirmedHours > 0 && s.UnreviewedHours == 0;
         switch (step)
         {
-            case NavStep.Enter when unclassified > 0:
-                var toClassify = $"{ShellFormat.Hours(unclassified)} à classer";
-                return new("attn", toClassify, "à traiter : " + toClassify);
+            case NavStep.Enter when s.UnreviewedHours > 0:
+                var toReview = $"{ShellFormat.Hours(s.UnreviewedHours)} à réviser";
+                return new("attn", toReview, "à traiter : " + toReview);
             case NavStep.Enter when entered:
-                return new("done", ShellFormat.HoursOf(s.ClassifiedHours, s.WeeklyTargetHours), "terminé");
+                return new("done", ShellFormat.HoursOf(s.ConfirmedHours, s.WeeklyTargetHours), "terminé");
             case NavStep.Review when s.BlockingGapCount > 0:
                 var gaps = s.BlockingGapCount == 1 ? "1 écart" : $"{s.BlockingGapCount} écarts";
                 return new("attn", gaps, "à traiter : " + gaps);

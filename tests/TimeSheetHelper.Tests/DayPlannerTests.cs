@@ -57,6 +57,26 @@ public sealed class DayPlannerTests
     }
 
     [Fact]
+    public void A_day_with_time_left_to_review_cannot_be_sent_even_when_its_confirmed_hours_are_ready()
+    {
+        var plan = DayPlanner.Plan(Week, Day, [Draft(1, 4m)], Read(), null, new HashSet<int>(), _tasks, All, unreviewedHours: 0.5m);
+
+        Assert.Equal(DayGate.ReviewPending, plan.Gate);
+        Assert.Equal(0.5m, plan.UnreviewedHours);
+        Assert.False(plan.IsReady);
+        // The cells still show what the confirmed time would write.
+        Assert.Equal(CellOperation.Create, Cell(plan, 1).Operation);
+    }
+
+    [Fact]
+    public void A_send_in_progress_wins_over_time_left_to_review()
+    {
+        var plan = DayPlanner.Plan(Week, Day, [Draft(1, 4m)], Read(), Sent(DayStatus.InProgress), new HashSet<int>(), _tasks, All, unreviewedHours: 1m);
+
+        Assert.Equal(DayGate.InProgress, plan.Gate);
+    }
+
+    [Fact]
     public void Registrations_of_neighbouring_days_are_never_shown_on_an_empty_day()
     {
         var read = ForecastDayRead.From(Day, new ForecastEntryRead(

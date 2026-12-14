@@ -495,6 +495,20 @@ namespace TimeSheetHelper.Storage.Migrations
                     b.ToTable("WorkNotes");
                 });
 
+            modelBuilder.Entity("TimeSheetHelper.Storage.DataMigration", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("AppliedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("DataMigrations");
+                });
+
             modelBuilder.Entity("TimeSheetHelper.Core.Rules.Rule", b =>
                 {
                     b.HasOne("TimeSheetHelper.Core.Forecast.ForecastTask", null)

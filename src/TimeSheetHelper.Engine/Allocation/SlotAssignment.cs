@@ -24,6 +24,22 @@ public enum SlotKind
     Ignored,
 }
 
+/// <summary>Where a slot stands in the user's review: only confirmed time is sent to Forecast, and a day is valid once nothing is pending.</summary>
+public enum SlotReview
+{
+    /// <summary>Nothing to review: no work was observed in the slot.</summary>
+    None,
+
+    /// <summary>Predicted from activity (or a meeting), neither confirmed nor rejected yet.</summary>
+    Pending,
+
+    /// <summary>The user put the slot on a task: counted and sent.</summary>
+    Confirmed,
+
+    /// <summary>"Pas du travail", deleted or "Ignoré" (by the user or by a rule): never counted.</summary>
+    Rejected,
+}
+
 /// <summary>A candidate considered for a slot, with its share of the slot's total weight.</summary>
 public sealed record SlotCandidate(int? TaskId, string? GroupKey, double Weight, double Share);
 
@@ -42,6 +58,11 @@ public sealed record SlotCandidate(int? TaskId, string? GroupKey, double Weight,
 /// What was used during the meeting of the slot (e.g. "Code : contoso/api · msedge : Pull request 12"), for the user only:
 /// never sent to Forecast. Null when no meeting covers the slot or nothing else was used.
 /// </param>
+/// <param name="ObservedTaskId">
+/// Task the activity alone points to, whatever the user decided: the winner of the slot without its override. Null when the
+/// activity reaches no task (nothing observed, unclassified group, "Ignoré", deleted slot).
+/// </param>
+/// <param name="ObservedGroupKey">Unclassified group the activity alone points to, when it reaches no task.</param>
 public sealed record SlotAssignment(
     DateTime SlotStartUtc,
     SlotKind Kind,
@@ -52,9 +73,28 @@ public sealed record SlotAssignment(
     IReadOnlyList<long> Evidence,
     TimeSpan ActiveTime,
     string? Notes = null,
-    string? Consulted = null)
+    string? Consulted = null,
+    int? ObservedTaskId = null,
+    string? ObservedGroupKey = null)
 {
     public DateTime SlotEndUtc => SlotStartUtc + EngineOptions.SlotLength;
     public bool IsWork => Kind is SlotKind.Activity or SlotKind.Meeting or SlotKind.Override;
     public bool IsClassified => IsWork && TaskId is not null;
+
+    /// <summary>Work time the activity shows in this slot, reviewed or not.</summary>
+    public bool IsObserved => ObservedTaskId is not null || ObservedGroupKey is not null;
+
+    public SlotReview Review => Kind switch
+    {
+        SlotKind.Activity or SlotKind.Meeting => SlotReview.Pending,
+        SlotKind.Override => SlotReview.Confirmed,
+        SlotKind.ExcludedByOverride or SlotKind.Removed or SlotKind.Ignored => SlotReview.Rejected,
+        _ => SlotReview.None,
+    };
+
+    /// <summary>Confirmed on a task: the only time counted in the draft and sent to Forecast.</summary>
+    public bool IsConfirmed => Review == SlotReview.Confirmed && TaskId is not null;
+
+    /// <summary>Predicted, neither confirmed nor rejected: a day holding such a slot cannot be sent.</summary>
+    public bool IsPending => Review == SlotReview.Pending;
 }

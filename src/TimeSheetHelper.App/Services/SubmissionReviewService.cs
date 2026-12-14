@@ -29,7 +29,7 @@ public sealed class SubmissionReviewService(WeekProposalBuilder builder, ISubmis
 
     /// <summary>
     /// The daily objective is the engine's (<c>Engine:TargetHoursPerDay</c>, 8 h by default, none on the weekend); the work set aside is
-    /// what the user marked "not work" or gave to the ignored task.
+    /// what the user marked "not work" or gave to the ignored task; the unreviewed work is neither confirmed nor rejected (it blocks the day).
     /// </summary>
     public static SubmissionDraftContext ContextOf(WeekProposal proposal) =>
         new(proposal.WeekStart, proposal.Days.Select(day => new SubmissionDayContext(
@@ -38,5 +38,6 @@ public sealed class SubmissionReviewService(WeekProposalBuilder builder, ISubmis
             day.UnclassifiedHours,
             proposal.Slots.TryGetValue(day.Date, out var slots)
                 ? slots.Count(s => s.Kind is SlotKind.ExcludedByOverride or SlotKind.Ignored) * HoursPerSlot
-                : 0m)).ToList());
+                : 0m,
+            day.UnreviewedHours)).ToList());
 }

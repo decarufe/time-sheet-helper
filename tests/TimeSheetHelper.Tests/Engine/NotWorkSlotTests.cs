@@ -45,7 +45,7 @@ public sealed class NotWorkSlotTests : IAsyncLifetime
         Assert.False(slot.IsWork);
         await using (var db = _host.Db())
             Assert.Equal(1, await db.Activities.CountAsync());
-        Assert.Equal(0.75m, (await _sut.GetWeekAsync(Fx.Monday)).Days[0].TotalHours);
+        Assert.Equal(0.75m, (await _sut.GetWeekAsync(Fx.Monday)).Days[0].ClassifiedHours);
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class NotWorkSlotTests : IAsyncLifetime
         var slot = await SlotAsync(Fx.Mon(9));
         Assert.Equal((SlotKind.Override, _support.Id), (slot.Kind, slot.TaskId));
         Assert.NotEmpty(slot.Evidence);
-        Assert.Equal(1m, (await _sut.GetWeekAsync(Fx.Monday)).Days[0].TotalHours);
+        Assert.Equal(1m, (await _sut.GetWeekAsync(Fx.Monday)).Days[0].ClassifiedHours);
     }
 
     [Fact]

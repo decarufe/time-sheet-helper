@@ -133,17 +133,23 @@ public sealed class SlotAllocator(IOptions<EngineOptions> options, TimeProvider 
             .Select(m => m.Activity.Subject?.Trim())
             .FirstOrDefault(s => !string.IsNullOrEmpty(s));
 
+        // What the activity alone shows, whatever the user decided: the "observed" time next to the confirmed time.
+        var observed = covered >= o.MinActivityPerSlot && ranked.Count > 0 && !IsIgnored(ranked[0].TaskId) ? ranked[0] : null;
+        SlotAssignment Observe(SlotAssignment assignment) => observed is null
+            ? assignment
+            : assignment with { ObservedTaskId = observed.TaskId, ObservedGroupKey = observed.TaskId is null ? observed.GroupKey : null };
+
         if (slotOverride is not null)
         {
             if (IsIgnored(slotOverride.ForecastTaskId))
-                return new SlotAssignment(slot.Start, SlotKind.Ignored, slotOverride.ForecastTaskId, null, 1.0,
-                    ranked, evidenceIds, covered, slotOverride.Notes);
+                return Observe(new SlotAssignment(slot.Start, SlotKind.Ignored, slotOverride.ForecastTaskId, null, 1.0,
+                    ranked, evidenceIds, covered, slotOverride.Notes));
 
-            return slotOverride.ForecastTaskId is { } taskId
+            return Observe(slotOverride.ForecastTaskId is { } taskId
                 ? new SlotAssignment(slot.Start, SlotKind.Override, taskId, null, 1.0,
                     ranked.Where(c => c.TaskId != taskId).ToList(), evidenceIds, covered,
                     string.IsNullOrWhiteSpace(slotOverride.Notes) ? MeetingTitle() : slotOverride.Notes, consulted)
-                : new SlotAssignment(slot.Start, SlotKind.ExcludedByOverride, null, null, 1.0, ranked, evidenceIds, covered);
+                : new SlotAssignment(slot.Start, SlotKind.ExcludedByOverride, null, null, 1.0, ranked, evidenceIds, covered));
         }
 
         if (removed)
@@ -159,8 +165,8 @@ public sealed class SlotAllocator(IOptions<EngineOptions> options, TimeProvider 
         var winnerKey = new Candidate(winner.TaskId, winner.GroupKey);
         var kind = meetingWeights.GetValueOrDefault(winnerKey) > 0 ? SlotKind.Meeting : SlotKind.Activity;
 
-        return new SlotAssignment(slot.Start, kind, winner.TaskId, winner.GroupKey, winner.Share, ranked.Skip(1).ToList(), evidenceIds, covered,
-            kind == SlotKind.Meeting ? MeetingTitle(winnerKey) : null, consulted);
+        return Observe(new SlotAssignment(slot.Start, kind, winner.TaskId, winner.GroupKey, winner.Share, ranked.Skip(1).ToList(), evidenceIds, covered,
+            kind == SlotKind.Meeting ? MeetingTitle(winnerKey) : null, consulted));
     }
 
     private static DateTime LocalMidnightUtc(DateOnly day, TimeZoneInfo tz)

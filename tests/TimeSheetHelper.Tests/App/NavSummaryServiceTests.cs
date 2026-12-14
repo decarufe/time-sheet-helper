@@ -57,9 +57,9 @@ public class NavSummaryServiceTests : IAsyncLifetime
         {
             Assert.Equal(DayBadge.Empty, d.Badge);
             Assert.Equal(0, d.GapCount);
-            Assert.Equal(0m, d.ClassifiedHours);
+            Assert.Equal(0m, d.ConfirmedHours);
         });
-        Assert.Equal(0m, summary.ClassifiedHours);
+        Assert.Equal(0m, summary.ConfirmedHours);
         Assert.Equal(40m, summary.WeeklyTargetHours);
         Assert.Equal(0, summary.BlockingGapCount);
         Assert.Equal(NavStep.Enter, summary.SuggestedStep);
@@ -73,7 +73,7 @@ public class NavSummaryServiceTests : IAsyncLifetime
 
         var monday = (await _sut.GetAsync(Fx.Monday)).Days[0];
 
-        Assert.Equal(1m, monday.ClassifiedHours);
+        Assert.Equal(1m, monday.ConfirmedHours);
         Assert.Equal(8m, monday.TargetHours);
         Assert.Equal(DayFlag.UnderTarget, monday.Flag);
         Assert.Equal(0, monday.GapCount);
@@ -87,15 +87,15 @@ public class NavSummaryServiceTests : IAsyncLifetime
 
         var summary = await _sut.GetAsync(Fx.Monday);
 
-        Assert.Equal(8m, summary.Days[0].ClassifiedHours);
+        Assert.Equal(8m, summary.Days[0].ConfirmedHours);
         Assert.Equal(DayFlag.Ok, summary.Days[0].Flag);
         Assert.Equal(DayBadge.Ready, summary.Days[0].Badge);
-        Assert.Equal(8m, summary.ClassifiedHours);
+        Assert.Equal(8m, summary.ConfirmedHours);
         Assert.Equal(NavStep.Submit, summary.SuggestedStep);
     }
 
     [Fact]
-    public async Task Day_with_unclassified_work_is_a_draft_with_a_gap_and_the_week_asks_to_enter()
+    public async Task Day_with_unclassified_work_is_to_review_with_a_blocking_gap_and_the_week_asks_to_enter()
     {
         await Assign(Fx.Monday, 9, 17);
         await _host.AddActivitiesAsync(Unclassified(Tuesday, 9, 11));
@@ -104,11 +104,33 @@ public class NavSummaryServiceTests : IAsyncLifetime
 
         var tuesday = summary.Days[1];
         Assert.Equal(2m, tuesday.UnclassifiedHours);
+        Assert.Equal(2m, tuesday.UnreviewedHours);
+        Assert.Equal(2m, tuesday.ObservedHours);
         Assert.Equal(1, tuesday.GapCount);
         Assert.Equal(DayBadge.Draft, tuesday.Badge);
         Assert.Equal(DayBadge.Ready, summary.Days[0].Badge);
         Assert.Equal(NavStep.Enter, summary.SuggestedStep);
-        Assert.Equal(0, summary.BlockingGapCount);
+        Assert.Equal(1, summary.BlockingGapCount);
+        Assert.Equal(2m, summary.UnreviewedHours);
+    }
+
+    [Fact]
+    public async Task Predicted_time_is_observed_but_not_confirmed_and_keeps_the_day_to_review()
+    {
+        await _host.AddActivitiesAsync(Fx.Act(ActivitySource.VsCode, Fx.Mon(9), Fx.Mon(11),
+            a => { a.Repo = "contoso/api"; a.Title = "Program.cs - contoso/api"; a.ProcessName = "Code"; }));
+
+        var monday = (await _sut.GetAsync(Fx.Monday)).Days[0];
+
+        Assert.Equal((0m, 2m, 2m), (monday.ConfirmedHours, monday.ObservedHours, monday.UnreviewedHours));
+        Assert.Equal(DayBadge.Draft, monday.Badge);
+
+        await Assign(Fx.Monday, 9, 11);
+        _sut.Invalidate(Fx.Monday);
+        monday = (await _sut.GetAsync(Fx.Monday)).Days[0];
+
+        Assert.Equal((2m, 2m, 0m), (monday.ConfirmedHours, monday.ObservedHours, monday.UnreviewedHours));
+        Assert.Equal(DayBadge.Ready, monday.Badge);
     }
 
     [Fact]
@@ -137,11 +159,11 @@ public class NavSummaryServiceTests : IAsyncLifetime
         Assert.True(summary.Days[6].IsWeekend);
         Assert.False(summary.Days[0].IsWeekend);
         Assert.Equal(0m, saturday.TargetHours);
-        Assert.Equal(2m, saturday.ClassifiedHours);
+        Assert.Equal(2m, saturday.ConfirmedHours);
         Assert.Equal(DayBadge.Ready, saturday.Badge);
         Assert.Equal(DayBadge.Empty, summary.Days[6].Badge);
         Assert.Equal(40m, summary.WeeklyTargetHours);
-        Assert.Equal(2m, summary.ClassifiedHours);
+        Assert.Equal(2m, summary.ConfirmedHours);
     }
 
     [Fact]
@@ -176,16 +198,34 @@ public class NavSummaryServiceTests : IAsyncLifetime
         await Assign(Fx.Monday, 9, 10);
 
         Assert.Same(first, await _sut.GetAsync(Fx.Monday));
-        Assert.Equal(0m, (await _sut.GetAsync(Fx.Monday)).ClassifiedHours);
+        Assert.Equal(0m, (await _sut.GetAsync(Fx.Monday)).ConfirmedHours);
 
         _sut.Invalidate(Fx.Monday.AddDays(2));
-        Assert.Equal(1m, (await _sut.GetAsync(Fx.Monday)).ClassifiedHours);
+        Assert.Equal(1m, (await _sut.GetAsync(Fx.Monday)).ConfirmedHours);
 
         await Assign(Fx.Monday, 10, 11);
-        Assert.Equal(1m, (await _sut.GetAsync(Fx.Monday)).ClassifiedHours);
+        Assert.Equal(1m, (await _sut.GetAsync(Fx.Monday)).ConfirmedHours);
 
         _clock.Now += NavSummaryService.CacheLifetime + TimeSpan.FromSeconds(1);
-        Assert.Equal(2m, (await _sut.GetAsync(Fx.Monday)).ClassifiedHours);
+        Assert.Equal(2m, (await _sut.GetAsync(Fx.Monday)).ConfirmedHours);
+    }
+
+    [Fact]
+    public async Task A_change_of_the_timesheet_drops_the_cached_summaries_and_tells_the_shell()
+    {
+        var clock = new TimeSheetHelper.Tests.Storage.ManualClock();
+        using var notifier = new TimeSheetHelper.Storage.TimesheetChangeNotifier(clock);
+        using var sut = new NavSummaryService(_host.Get<WeekProposalBuilder>(), new SubmissionGapService(), _clock, notifier);
+        var raised = 0;
+        sut.Changed += () => raised++;
+        Assert.Equal(0m, (await sut.GetAsync(Fx.Monday)).ConfirmedHours);
+
+        await Assign(Fx.Monday, 9, 10);
+        notifier.Publish();
+        clock.Advance(TimeSheetHelper.Storage.TimesheetChangeNotifier.QuietPeriod);
+
+        Assert.Equal(1, raised);
+        Assert.Equal(1m, (await sut.GetAsync(Fx.Monday)).ConfirmedHours);
     }
 
     [Fact]

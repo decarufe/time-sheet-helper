@@ -18,12 +18,14 @@ public sealed class SubmissionGapServiceTests
 
     /// <summary>A week at 8 h on every working day, with the given unclassified and excluded hours per day index.</summary>
     private static SubmissionDraftContext Context(
-        IReadOnlyDictionary<int, decimal>? unclassified = null, IReadOnlyDictionary<int, decimal>? excluded = null, decimal target = 8m) =>
+        IReadOnlyDictionary<int, decimal>? unclassified = null, IReadOnlyDictionary<int, decimal>? excluded = null, decimal target = 8m,
+        IReadOnlyDictionary<int, decimal>? unreviewed = null) =>
         new(Monday, Enumerable.Range(0, 7).Select(i => new SubmissionDayContext(
             Monday.AddDays(i),
             i < 5 ? target : 0m,
             unclassified?.GetValueOrDefault(i) ?? 0m,
-            excluded?.GetValueOrDefault(i) ?? 0m)).ToList());
+            excluded?.GetValueOrDefault(i) ?? 0m,
+            unreviewed?.GetValueOrDefault(i) ?? 0m)).ToList());
 
     private static ForecastFillReport Report(params ForecastCellResult[] cells)
     {
@@ -84,22 +86,41 @@ public sealed class SubmissionGapServiceTests
     }
 
     [Fact]
-    public void Unclassified_work_left_is_reported_per_day_and_does_not_block()
+    public void Unclassified_work_left_is_unreviewed_time_that_blocks_its_day()
     {
         var analysis = Analyze(FullWeek(), Report(Cell(1, 0, 8m, ForecastCellStatus.Planned)), Context(new Dictionary<int, decimal> { [1] = 1.5m, [3] = 0.25m }));
 
-        var gaps = analysis.Gaps.Where(g => g.Type == SubmissionGapType.UnclassifiedRemaining).ToList();
+        var gaps = analysis.Gaps.Where(g => g.Type == SubmissionGapType.UnreviewedRemaining).ToList();
         Assert.Equal(2, gaps.Count);
-        Assert.All(gaps, g => Assert.Equal(SubmissionGapSeverity.ToVerify, g.Severity));
+        Assert.All(gaps, g => Assert.Equal(SubmissionGapSeverity.Blocking, g.Severity));
+        Assert.DoesNotContain(analysis.Gaps, g => g.Type == SubmissionGapType.UnclassifiedRemaining);
         Assert.Equal(Monday.AddDays(1), gaps[0].Date);
         Assert.Contains("1,5 h", gaps[0].Message);
-        Assert.Equal(SubmissionGapResolution.ReclassifySlots, gaps[0].Actions.Single(a => a.IsRecommended).Resolution);
+        Assert.Contains("sans tâche", gaps[0].Message);
+        Assert.Equal(SubmissionGapResolution.ViewDaySlots, gaps[0].Actions.Single(a => a.IsRecommended).Resolution);
+        Assert.Contains(gaps[0].Actions, a => a.Resolution == SubmissionGapResolution.ReclassifySlots);
         Assert.Equal(1.75m, analysis.Summary.UnclassifiedHours);
-        Assert.True(analysis.Summary.CanFill);
+        Assert.False(analysis.Summary.CanFill);
 
-        // Preview: the day and the week once the work is classified.
+        // Preview: the day and the week once the work is confirmed.
         var preview = Assert.IsType<SubmissionGapPreview>(gaps[0].Preview);
         Assert.Equal((8m, 9.5m, 40m, 41.5m), (preview.DayBefore, preview.DayAfter, preview.WeekBefore, preview.WeekAfter));
+    }
+
+    [Fact]
+    public void Predicted_time_neither_confirmed_nor_rejected_blocks_its_day_even_on_a_task()
+    {
+        var analysis = Analyze(FullWeek(), Report(Cell(1, 0, 8m, ForecastCellStatus.Planned)), Context(unreviewed: new Dictionary<int, decimal> { [2] = 0.75m }));
+
+        var gap = Single(analysis, SubmissionGapType.UnreviewedRemaining);
+        Assert.Equal(SubmissionGapSeverity.Blocking, gap.Severity);
+        Assert.Equal(Monday.AddDays(2), gap.Date);
+        Assert.Equal("0,75 h à réviser", gap.Title);
+        Assert.DoesNotContain("sans tâche", gap.Message);
+        Assert.Equal(
+            [SubmissionGapResolution.ViewDaySlots, SubmissionGapResolution.MarkNotWork],
+            gap.Actions.Select(a => a.Resolution));
+        Assert.False(analysis.Summary.CanFill);
     }
 
     [Fact]
@@ -395,8 +416,8 @@ public sealed class SubmissionGapServiceTests
         var analysis = Analyze(draft, report, Context(new Dictionary<int, decimal> { [4] = 0.5m }));
 
         var summary = analysis.Summary;
-        Assert.Equal(2, summary.BlockingCount);              // task not found + Forecast lower
-        Assert.Equal(1, summary.ToVerifyCount);              // unclassified Friday
+        Assert.Equal(3, summary.BlockingCount);              // task not found + Forecast lower + unreviewed Friday
+        Assert.Equal(0, summary.ToVerifyCount);
         Assert.Equal(1, summary.InfoCount);                  // Friday above target (9 h)
         Assert.Equal(4, summary.CellCount);
         Assert.Equal(2, summary.CellsWithoutGapCount);
