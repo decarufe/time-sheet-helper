@@ -68,7 +68,9 @@ public sealed class DaySubmissionService(
     ForecastTimesheetWriter writer,
     DayLock dayLock,
     TimeProvider timeProvider,
-    ILogger<DaySubmissionService> logger) : IDaySubmissionService
+    ILogger<DaySubmissionService> logger,
+    IInternalTimeRegistrar? internalTime = null,
+    IDayReview? review = null) : IDaySubmissionService
 {
     private readonly ConcurrentDictionary<DateOnly, CancellationTokenSource> running = new();
 
@@ -148,7 +150,8 @@ public sealed class DaySubmissionService(
         if (previous is { Status: DayStatus.InProgress, InProgressSinceUtc: { } since }
             && since <= timeProvider.GetUtcNow().UtcDateTime - DayLock.StaleAfter)
             previous = Copy(previous, DayStatus.Partial, previous.Cells);
-        return DayPlanner.Plan(context.WeekStart, date, context.Entries, read, previous, context.Ignored, context.Tasks, capabilities);
+        return DayPlanner.Plan(context.WeekStart, date, context.Entries, read, previous, context.Ignored, context.Tasks, capabilities, RestTasks(context),
+            context.UnreviewedHours);
     }
 
     public async Task<DaySendResult> SendAsync(
@@ -262,7 +265,8 @@ public sealed class DaySubmissionService(
             var read = await ReadAsync(date, token);
             sent = (context.Previous?.Cells ?? []).GroupBy(c => c.ForecastTaskId).ToDictionary(g => g.Key, g => (g.First().SentHours, g.First().ForecastEntryId));
             plan = DayPlanner.Plan(weekStart, date, context.Entries, read,
-                Copy(context.Previous, lease.PreviousStatus, context.Previous?.Cells ?? []), context.Ignored, context.Tasks, capabilities);
+                Copy(context.Previous, lease.PreviousStatus, context.Previous?.Cells ?? []), context.Ignored, context.Tasks, capabilities, RestTasks(context),
+                context.UnreviewedHours);
         }
         catch (Exception ex)
         {
@@ -490,7 +494,8 @@ public sealed class DaySubmissionService(
             reread = ForecastDayRead.Unreadable(date, "relecture impossible");
         }
         var basisStatus = reached.Count > 0 ? DayStatus.Sent : lease.PreviousStatus;
-        var final = DayPlanner.Plan(weekStart, date, after.Entries, reread, Copy(context.Previous, basisStatus, Cells(sent)), after.Ignored, after.Tasks, plan.Capabilities);
+        var final = DayPlanner.Plan(weekStart, date, after.Entries, reread, Copy(context.Previous, basisStatus, Cells(sent)), after.Ignored, after.Tasks, plan.Capabilities,
+            RestTasks(after), after.UnreviewedHours);
 
         if (final.ForecastReadComplete)
         {
@@ -791,6 +796,8 @@ public sealed class DaySubmissionService(
         DayGate.ReadForecastFirst => "Lecture de Forecast incomplète : relisez Forecast avant d'envoyer.",
         DayGate.ResolveConflicts => "Des conflits ou des cellules bloquées sont à régler d'abord.",
         DayGate.InProgress => "Un envoi de ce jour est déjà en cours.",
+        DayGate.ManualPending => "Temps interne à saisir à la main dans Forecast (le serveur Forecast ne peut pas l'écrire), puis relire Forecast.",
+        DayGate.ReviewPending => "Du temps observé n'est ni confirmé ni rejeté : révisez la journée avant de l'envoyer (seul le temps confirmé est envoyé).",
         _ => "Prêt à envoyer.",
     };
 }
