@@ -228,6 +228,89 @@ public sealed class ForecastLookupTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateLookup().SearchTasksAsync("revue", cancellationToken: cts.Token));
     }
 
+    // ----- tasks of one project
+
+    private void AddProjectTasks()
+    {
+        _server.AddPreflightTools();
+        _server.ProjectTasks.AddRange(
+        [
+            (35700, "Revue de code", true, false, "hours", 0, 0),
+            (35647, "Automatisation - Nethris", false, false, "hours", 0, 0),
+            (35710, "Réunions", false, false, "hours", 0, 0),
+            (35711, "Analyse", false, true, "hours", 0, 0),
+        ]);
+    }
+
+    private int ListCalls => _server.Calls.Count(c => c.Tool == "list_project_tasks");
+
+    [Fact]
+    public async Task The_tasks_of_a_project_are_listed_by_name_the_completed_ones_last_with_their_project()
+    {
+        AddProjectTasks();
+
+        var result = await CreateLookup().ListProjectTasksAsync(1078);
+
+        Assert.True(result.Succeeded);
+        Assert.False(result.HasMore);
+        Assert.Equal(["T35711", "T35647", "T35710", "T35700"], result.Items.Select(t => t.Code));
+        Assert.Equal([false, false, false, true], result.Items.Select(t => t.IsDone));
+        Assert.All(result.Items, t => Assert.Equal((1078, "P1078", Intranet1078), (t.ProjectId, t.ProjectCode, t.ProjectName)));
+    }
+
+    [Theory]
+    [InlineData("reunion", "T35710")]
+    [InlineData("357", "T35711 T35710 T35700")]
+    [InlineData("T35647", "T35647")]
+    [InlineData("a", "T35711 T35647")]
+    [InlineData("zzz", "")]
+    public async Task Typing_filters_the_tasks_of_the_project_by_name_or_number_without_asking_again(string filter, string expected)
+    {
+        AddProjectTasks();
+        var lookup = CreateLookup();
+        await lookup.ListProjectTasksAsync(1078);
+
+        var result = await lookup.ListProjectTasksAsync(1078, filter);
+
+        Assert.Equal(expected, string.Join(" ", result.Items.Select(t => t.Code)));
+        Assert.Equal(1, ListCalls);
+    }
+
+    [Fact]
+    public async Task The_tasks_of_an_unknown_project_are_an_error_that_names_it()
+    {
+        AddProjectTasks();
+
+        var result = await CreateLookup().ListProjectTasksAsync(9999);
+
+        Assert.Equal("Le projet P9999 est introuvable dans Forecast.", result.Error);
+        Assert.Equal(0, ListCalls);
+    }
+
+    [Fact]
+    public async Task A_list_capped_by_the_server_says_there_is_more_and_typing_searches_on_the_server()
+    {
+        AddProjectTasks();
+        _server.ProjectTasksTruncated = true;
+        var lookup = CreateLookup();
+
+        var all = await lookup.ListProjectTasksAsync(1078);
+        var typed = await lookup.ListProjectTasksAsync(1078, "automatisation");
+
+        Assert.Equal((4, true), (all.Items.Count, all.HasMore));
+        Assert.Equal("T35647", Assert.Single(typed.Items).Code);
+        Assert.Contains(_server.Calls, c => c.Tool == "find_task");
+    }
+
+    [Fact]
+    public async Task Without_the_listing_tool_opening_is_an_error_and_typing_still_searches()
+    {
+        var lookup = CreateLookup();
+
+        Assert.False((await lookup.ListProjectTasksAsync(1078)).Succeeded);
+        Assert.Equal("T35647", Assert.Single((await lookup.ListProjectTasksAsync(1078, "automatisation")).Items).Code);
+    }
+
     [Fact]
     public async Task Get_task_returns_the_exact_task_whatever_its_project_or_nothing()
     {

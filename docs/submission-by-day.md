@@ -5,7 +5,7 @@ Page **Soumettre** (Alt+3), section « Soumission jour par jour ». Chaque jour 
 ## Parcours
 
 1. **Bande des jours** : un jour par carte, avec son état, ses heures et l'objectif du jour. Sélectionner un jour ouvre son panneau.
-2. **Panneau du jour** : résumé (« N à écrire · N déjà dans Forecast · N ignorée · N non envoyée »), une ligne par cellule (tâche) avec ce que l'envoi en fera, puis le journal du jour.
+2. **Panneau du jour** : résumé (« N à écrire · N déjà dans Forecast · N ignorée · N non envoyée »), une ligne par cellule (tâche) avec ce que l'envoi en fera, puis le journal du jour. Les heures du brouillon montrent leur commentaire en infobulle et un clic le copie, comme dans la grille de la semaine.
 3. **Bouton du jour** : « Soumettre ce jour ». Avant d'écrire, Forecast est relu ; le bouton est désactivé avec sa raison toujours visible quand rien ne peut être écrit.
 4. **« Soumettre les jours prêts (N) »** : envoie d'un coup les jours prêts de la semaine après relecture de Forecast. Une confirmation liste les jours envoyés et ceux qui ne le sont pas, avec la raison. Les conflits ne sont jamais résolus à cet endroit : un jour en conflit est sauté.
 

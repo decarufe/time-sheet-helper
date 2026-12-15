@@ -26,6 +26,11 @@
     box-sizing: border-box;
 }
 
+/* The new task form: long project and task names. */
+.picker.wide {
+    width: min(1120px, calc(100vw - 32px));
+}
+
 @media (prefers-color-scheme: dark) {
     .picker { --task-l: 62%; }
 }

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -16,6 +17,9 @@ public sealed record ForecastProjectMatch(int Id, string Code, string Name, stri
 public sealed record ForecastTaskMatch(
     string Code, string Name, string? Description, int? ProjectId, string? ProjectCode, string? ProjectName, string? ClientName)
 {
+    /// <summary>The task is completed. Only known when the tasks of a project are listed (<see cref="IForecastLookup.ListProjectTasksAsync"/>).</summary>
+    public bool IsDone { get; init; }
+
     /// <summary>What describes the task: its description when there is one, else its name.</summary>
     public string Text => Description ?? Name;
 }
@@ -63,6 +67,12 @@ public interface IForecastLookup
     /// </summary>
     Task<ForecastLookupResult<ForecastTaskMatch>> SearchTasksAsync(string? query, int? projectId = null, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The tasks of the project with this number (1078 for "P1078"), the completed ones last; with a <paramref name="filter"/>, only those
+    /// whose name or number contains it, best first. An unknown project is an <see cref="ForecastLookupResult{T}.Error"/>.
+    /// </summary>
+    Task<ForecastLookupResult<ForecastTaskMatch>> ListProjectTasksAsync(int projectId, string? filter = null, CancellationToken cancellationToken = default);
+
     /// <summary>The project with exactly this number ("P1078" or "1078").</summary>
     Task<ForecastGetResult<ForecastProjectMatch>> GetProjectAsync(string? projectNumber, CancellationToken cancellationToken = default);
 
@@ -75,8 +85,9 @@ public interface IForecastLookup
 
 /// <inheritdoc cref="IForecastLookup"/>
 /// <remarks>
-/// Forecast's MCP tools used: "search_projects" (exact P-number or id → one project; text → the matches; no hit → "found": false) and
-/// "find_task" (T-number or text, company-wide, optionally scoped by "project_id"). Neither does a ranked or limited search, so the
+/// Forecast's MCP tools used: "search_projects" (exact P-number or id → one project; text → the matches; no hit → "found": false),
+/// "find_task" (T-number or text, company-wide, optionally scoped by "project_id") and "list_project_tasks" (every task of one project,
+/// read once then filtered here while typing). None does a ranked or limited search, so the
 /// answers are ranked and cut here, and kept for <see cref="ForecastOptions.LookupCacheDuration"/> so typing does not call the
 /// server again for what it just answered. Cancellation is not swallowed (the UI cancels the searches it no longer wants).
 /// </remarks>
@@ -86,10 +97,14 @@ public sealed partial class ForecastLookup(
     public const int MinQueryLength = 2;
     public const int MaxResults = 10;
 
+    /// <summary>How many tasks of one project are listed at most (the list scrolls; typing narrows it).</summary>
+    public const int MaxProjectTasks = 200;
+
     private const int MaxDescriptionLength = 200;
 
     private readonly ShortCache<IReadOnlyList<ForecastRemoteProject>> _projects = new(timeProvider, options.Value.LookupCacheDuration);
     private readonly ShortCache<IReadOnlyList<ForecastRemoteTask>> _tasks = new(timeProvider, options.Value.LookupCacheDuration);
+    private readonly ShortCache<ProjectTasks> _projectTasks = new(timeProvider, options.Value.LookupCacheDuration);
 
     public async Task<ForecastLookupResult<ForecastProjectMatch>> SearchProjectsAsync(string? query, CancellationToken cancellationToken = default)
     {
@@ -127,6 +142,32 @@ public sealed partial class ForecastLookup(
         {
             return ForecastLookupResult<ForecastTaskMatch>.Failure(Describe(ex, "la recherche de tâches"));
         }
+    }
+
+    public async Task<ForecastLookupResult<ForecastTaskMatch>> ListProjectTasksAsync(
+        int projectId, string? filter = null, CancellationToken cancellationToken = default)
+    {
+        var text = Clean(filter);
+        try
+        {
+            await using var session = new LazySession(api);
+            if (await ProjectTasksAsync(session, projectId, cancellationToken) is not { } list)
+                return ForecastLookupResult<ForecastTaskMatch>.Failure($"Le projet P{projectId} est introuvable dans Forecast.");
+
+            // The server capped its list: what is typed may name a task left out of it, so the server searches.
+            if (!list.Truncated || text.Length < MinQueryLength)
+                return FilterProjectTasks(list, text);
+        }
+        catch (ForecastToolException ex) when (text.Length >= MinQueryLength)
+        {
+            logger.LogInformation("Tâches du projet P{Project} non listées, recherche par nom : {Reason}", projectId, ex.Message);
+        }
+        catch (Exception ex) when (IsFailure(ex, cancellationToken))
+        {
+            return ForecastLookupResult<ForecastTaskMatch>.Failure(Describe(ex, "la lecture des tâches du projet"));
+        }
+
+        return await SearchTasksAsync(text, projectId, cancellationToken);
     }
 
     public async Task<ForecastGetResult<ForecastProjectMatch>> GetProjectAsync(string? projectNumber, CancellationToken cancellationToken = default)
@@ -282,6 +323,42 @@ public sealed partial class ForecastLookup(
         return found;
     }
 
+    /// <summary>The project and all its tasks, null when Forecast does not know the project (not kept: it may be created meanwhile).</summary>
+    private async Task<ProjectTasks?> ProjectTasksAsync(LazySession session, int projectId, CancellationToken cancellationToken)
+    {
+        var key = projectId.ToString(CultureInfo.InvariantCulture);
+        if (_projectTasks.TryGet(key, out var cached))
+            return cached;
+
+        // The tasks are listed without their project: it is read too, so that picking one fills the project fields.
+        if (await GetProjectCoreAsync(session, $"P{key}", cancellationToken) is not { } project)
+            return null;
+
+        var (states, truncated) = await (await session.GetAsync(cancellationToken)).ReadProjectTasksAsync(key, cancellationToken);
+        var tasks = states
+            .DistinctBy(s => s.Code)
+            .Select(s => new ForecastTaskMatch(s.Code, s.Title, null, project.Id, project.Code, project.Name, project.ClientName) { IsDone = s.IsDone })
+            .ToList();
+        var found = new ProjectTasks(tasks, truncated);
+        _projectTasks.Set(key, found);
+        return found;
+    }
+
+    private static ForecastLookupResult<ForecastTaskMatch> FilterProjectTasks(ProjectTasks list, string filter)
+    {
+        var text = ForecastCodes.Normalize(filter);
+        var found = list.Tasks
+            .Select(t => (Item: t, Tier: text.Length == 0 ? 0 : TextTier(text, t.Name, t.Code)))
+            .Where(x => x.Tier < NoMatchTier)
+            .OrderBy(x => x.Item.IsDone)
+            .ThenBy(x => x.Tier)
+            .ThenBy(x => ForecastCodes.Normalize(x.Item.Name), StringComparer.Ordinal)
+            .Select(x => x.Item)
+            .ToList();
+        var items = found.Take(MaxProjectTasks).ToList();
+        return new ForecastLookupResult<ForecastTaskMatch>(items, list.Truncated ? Math.Max(found.Count, items.Count + 1) : found.Count);
+    }
+
     internal static ForecastLookupResult<ForecastProjectMatch> RankProjects(IEnumerable<ForecastProjectMatch> projects, string query)
     {
         var isCode = TryParseProjectNumber(query, out var code, out var explicitCode);
@@ -320,6 +397,8 @@ public sealed partial class ForecastLookup(
     private static ForecastLookupResult<T> Cut<T>(IEnumerable<T> ranked, int total) =>
         new(ranked.Take(MaxResults).ToList(), total);
 
+    private const int NoMatchTier = 5;
+
     /// <summary>1 = same name, 2 = name starts with the text, 3 = name contains it, 4 = the other field (client/project) does, 5 = none.</summary>
     private static int TextTier(string text, string name, string? other)
     {
@@ -330,7 +409,7 @@ public sealed partial class ForecastLookup(
             return 2;
         if (normalizedName.Contains(text, StringComparison.Ordinal))
             return 3;
-        return other is not null && ForecastCodes.Normalize(other).Contains(text, StringComparison.Ordinal) ? 4 : 5;
+        return other is not null && ForecastCodes.Normalize(other).Contains(text, StringComparison.Ordinal) ? 4 : NoMatchTier;
     }
 
     private static ForecastProjectMatch? ToProject(ForecastRemoteProject remote)
@@ -366,6 +445,10 @@ public sealed partial class ForecastLookup(
     }
 
     private static string Clean(string? text) => Whitespace().Replace(text ?? "", " ").Trim();
+
+    /// <summary>The number of a project ("P1078", "p-1078" or "1078" → 1078), null when the text is not one.</summary>
+    public static int? ProjectIdOf(string? projectNumber) =>
+        TryParseProjectNumber(Clean(projectNumber), out var code, out _) ? int.Parse(code.AsSpan(1), CultureInfo.InvariantCulture) : null;
 
     /// <summary>"P1078", "p-1078" or "1078" → "P1078".</summary>
     internal static bool TryParseProjectNumber(string text, out string code, out bool explicitCode)
@@ -418,6 +501,8 @@ public sealed partial class ForecastLookup(
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
+
+    private sealed record ProjectTasks(IReadOnlyList<ForecastTaskMatch> Tasks, bool Truncated);
 
     /// <summary>The MCP session, opened only when a search is not answered by the cache.</summary>
     private sealed class LazySession(ForecastApi api) : IAsyncDisposable

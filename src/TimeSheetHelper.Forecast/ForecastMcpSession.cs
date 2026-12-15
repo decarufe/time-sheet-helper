@@ -145,13 +145,20 @@ public sealed partial class ForecastMcpSession(
     /// State of every task of a project ("list_project_tasks": completed, blocked, estimate and hours registered), read without
     /// changing anything. <paramref name="projectId"/> is the company project id (the number of "P1078").
     /// </summary>
-    public async Task<IReadOnlyList<ForecastRemoteTaskState>> ListProjectTaskStatesAsync(string projectId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ForecastRemoteTaskState>> ListProjectTaskStatesAsync(string projectId, CancellationToken cancellationToken = default) =>
+        (await ReadProjectTasksAsync(projectId, cancellationToken)).Tasks;
+
+    /// <summary>Same as <see cref="ListProjectTaskStatesAsync"/>, and says whether the server capped its list (very large project).</summary>
+    public async Task<(IReadOnlyList<ForecastRemoteTaskState> Tasks, bool Truncated)> ReadProjectTasksAsync(string projectId, CancellationToken cancellationToken = default)
     {
         var tool = tools.FirstOrDefault(t => string.Equals(t.Name, ListProjectTasksTool, StringComparison.OrdinalIgnoreCase))
             ?? throw new ForecastToolException("Le serveur Forecast n'offre pas l'outil « list_project_tasks » : l'état des tâches du projet est non vérifiable.");
         object id = long.TryParse(projectId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : projectId;
         var result = await CallAsync(tool, new Dictionary<string, object?> { ["project_id"] = id }, cancellationToken);
-        return result.Json is { } json ? ForecastJson.ParseTaskStates(json) : [];
+        if (result.Json is not { } json)
+            return ([], false);
+        var truncated = json.ValueKind == JsonValueKind.Object && ForecastJson.Get(json, "truncated") is { ValueKind: JsonValueKind.True };
+        return (ForecastJson.ParseTaskStates(json), truncated);
     }
 
     /// <summary>Time registrations of the signed-in person between the two dates (inclusive).</summary>

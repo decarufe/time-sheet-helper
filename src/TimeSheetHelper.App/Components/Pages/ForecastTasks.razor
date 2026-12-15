@@ -154,7 +154,7 @@
 @if (dialog == Dialog.Form)
 {
     <div class="backdrop" @onclick="CloseDialog">
-        <div class="dialog" role="dialog" aria-modal="true" @onclick:stopPropagation>
+        <div class="dialog wide" role="dialog" aria-modal="true" @onclick:stopPropagation>
             <NewTaskForm EditTaskId="editId" SubmitLabel="@(editId is null ? "Ajouter" : "Enregistrer")"
                          OnCreated="OnSaved" OnCancel="CloseDialog" />
         </div>

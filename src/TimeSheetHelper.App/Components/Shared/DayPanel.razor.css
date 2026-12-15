@@ -37,6 +37,22 @@
 .dp-table tr.ignored td.num {
   color: var(--muted);
 }
+.dp-table tr.ignored .cell-copy {
+  color: var(--muted);
+}
+.dp-copy {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.dp-copy.failed {
+  color: var(--danger-text);
+}
+/* Not display: none: the live region must be there before the first copy to be announced. */
+.dp-copy:empty {
+  margin: 0;
+}
 .note {
   margin-top: 4px;
   font-size: 0.85rem;

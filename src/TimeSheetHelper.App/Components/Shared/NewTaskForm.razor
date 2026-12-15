@@ -18,7 +18,7 @@
 
     <label for="@taskId">Tâche</label>
     <SuggestInput Id="@taskId" Label="Suggestions de tâches" Placeholder="Nom de la tâche (suggestions Forecast)"
-                  Value="@state.Task" ValueChanged="OnTaskChanged"
+                  Value="@state.Task" ValueChanged="OnTaskChanged" Browsable="state.HasProject"
                   Search="SearchTaskNamesAsync" OnSelected="OnSuggestionPicked" />
 
     <div class="numbers">
@@ -31,12 +31,13 @@
         <div>
             <label for="@taskCodeId">Numéro de tâche <span class="optional">(facultatif)</span></label>
             <SuggestInput Id="@taskCodeId" Label="Tâches correspondant au numéro" Placeholder="T35647 ou 35647"
-                          Value="@state.TaskCode" ValueChanged="OnTaskCodeChanged"
+                          Value="@state.TaskCode" ValueChanged="OnTaskCodeChanged" Browsable="state.HasProject"
                           Search="SearchTaskNumbersAsync" OnSelected="OnSuggestionPicked" OnCommit="OnTaskNumberCommitAsync" />
         </div>
     </div>
     <p class="hint">
         Saisissez un numéro Forecast pour remplir le reste, ou tapez quelques lettres pour obtenir des suggestions.
+        Une fois le projet choisi, cliquez dans « Tâche » ou « Numéro de tâche » pour lister ses tâches.
         Ce que vous avez saisi vous-même n'est jamais remplacé. Sans numéro, la tâche est repérée par « projet / tâche » (temps interne) ;
         un projet déjà connu garde son numéro.
     </p>
@@ -143,11 +144,11 @@
     private async Task<SuggestionBatch> SearchProjectNumbersAsync(string text, CancellationToken token) =>
         ForecastSuggestions.ProjectBatch(await Lookup.SearchProjectsAsync(text, token), [], text, numberFirst: true);
 
-    private async Task<SuggestionBatch> SearchTaskNamesAsync(string text, CancellationToken token) =>
-        ForecastSuggestions.TaskBatch(await Lookup.SearchTasksAsync(text, state.ProjectIdForSearch, token), numberFirst: false);
+    private Task<SuggestionBatch> SearchTaskNamesAsync(string text, CancellationToken token) =>
+        ForecastSuggestions.TaskBatchAsync(Lookup, state, text, numberFirst: false, token);
 
-    private async Task<SuggestionBatch> SearchTaskNumbersAsync(string text, CancellationToken token) =>
-        ForecastSuggestions.TaskBatch(await Lookup.SearchTasksAsync(text, state.ProjectIdForSearch, token), numberFirst: true);
+    private Task<SuggestionBatch> SearchTaskNumbersAsync(string text, CancellationToken token) =>
+        ForecastSuggestions.TaskBatchAsync(Lookup, state, text, numberFirst: true, token);
 
     private void OnProjectChanged(string value)
     {

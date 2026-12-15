@@ -5,6 +5,14 @@
 export function attach(input) {
   let navigated = false;
 
+  // Runs before the browser paints what Blazor just rendered: the list never shows at the wrong width first.
+  const wrapper = input.parentElement;
+  new MutationObserver(() => placePopup(wrapper)).observe(wrapper, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+
   input.addEventListener("input", () => {
     navigated = false;
   });
@@ -35,6 +43,23 @@ export function attach(input) {
       navigated = false;
     }
   });
+}
+
+const windowMargin = 8;
+
+// Lets the list grow with its content up to the width of the window, and moves it left just enough to stay inside.
+function placePopup(wrapper) {
+  const popup = wrapper.querySelector(".popup");
+  if (!popup) {
+    return;
+  }
+  const windowWidth = document.documentElement.clientWidth;
+  popup.style.maxWidth = `${windowWidth - 2 * windowMargin}px`;
+  const overflow =
+    wrapper.getBoundingClientRect().left +
+    popup.offsetWidth -
+    (windowWidth - windowMargin);
+  popup.style.left = `${-Math.max(0, overflow)}px`;
 }
 
 export function scrollOptionIntoView(id) {

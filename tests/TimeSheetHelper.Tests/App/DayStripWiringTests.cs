@@ -85,6 +85,18 @@ public sealed class DayStripWiringTests
     }
 
     [Fact]
+    public void DayPanel_DraftHours_ShowTheirComment_AndCopyItOnClick_LikeTheWeekGrid()
+    {
+        var panel = Component("DayPanel");
+
+        Assert.Matches(new Regex("""<button type="button" class="cell-copy" title="@WeekGridLabels\.CellTooltip\(cell\.Notes\)"\s+aria-label="@DraftAriaLabel\(cell\)" @onclick="\(\) => CopyAsync\(cell\.Notes\)">\s*@Number\(cell\.DraftHours\)"""), panel);
+        Assert.Contains("WeekGridLabels.CopiedMessage(", panel);
+        Assert.Contains("WeekGridLabels.CopyFailed", panel);
+        // The result of the copy is announced: the live region is there before the click.
+        Assert.Matches(new Regex("""<p class="dp-copy[^>]*role="status">@copyMessage</p>"""), panel);
+    }
+
+    [Fact]
     public void G9_SendReadyBar_ListsTheDaysItWillNotSend_WithTheirReason()
     {
         var bar = Component("SendReadyBar");

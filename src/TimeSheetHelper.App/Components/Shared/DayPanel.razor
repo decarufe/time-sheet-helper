@@ -63,7 +63,19 @@
                             ConflictResolution? choice = Choices.TryGetValue(cell.ForecastTaskId, out var chosen) ? chosen : null;
                             <tr class="@(cell.State == CellState.Ignored ? "ignored" : null)">
                                 <th scope="row" class="task" title="@cell.TaskDisplayName">@cell.TaskDisplayName</th>
-                                <td class="num">@Number(cell.DraftHours)</td>
+                                <td class="num cell">
+                                    @if (cell.DraftHours > 0)
+                                    {
+                                        <button type="button" class="cell-copy" title="@WeekGridLabels.CellTooltip(cell.Notes)"
+                                                aria-label="@DraftAriaLabel(cell)" @onclick="() => CopyAsync(cell.Notes)">
+                                            @Number(cell.DraftHours)
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        @Number(cell.DraftHours)
+                                    }
+                                </td>
                                 <td class="num">@Number(cell.ForecastHours)</td>
                                 <td class="num">@Number(cell.SentHours)</td>
                                 <td class="result">
@@ -80,6 +92,7 @@
                     </tbody>
                 </table>
             </div>
+            <p class="dp-copy@(copyFailed ? " failed" : "")" role="status">@copyMessage</p>
 
             var manual = DayStateLabels.ManualEntries(Plan);
             @if (manual.Lines.Count > 0)
@@ -150,6 +163,9 @@
     private readonly string manualId = $"day-manual-{Guid.NewGuid():N}";
     private bool confirmSend;
     private string? copied;
+    private string? copyMessage;
+    private bool copyFailed;
+    private DateOnly? shownDate;
 
     [Parameter, EditorRequired] public DateOnly Date { get; set; }
 
@@ -179,6 +195,15 @@
     [Parameter] public EventCallback OnReplan { get; set; }
 
     [Parameter] public EventCallback OnCancel { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        // The panel is reused from one day to the next: what was copied on the previous day is no longer reported.
+        if (shownDate == Date)
+            return;
+        shownDate = Date;
+        (copied, copyMessage, copyFailed) = (null, null, false);
+    }
 
     private StateLabel DayState =>
         Error is not null ? DayStateLabels.ReadFailed
@@ -212,16 +237,32 @@
         return OnSend.InvokeAsync();
     }
 
-    private async Task CopyAsync(string notes)
+    // The tooltip shows the comment only; screen readers still get the task and the hours.
+    private static string DraftAriaLabel(CellPlan cell) =>
+        $"{cell.TaskDisplayName} : {DayStateLabels.Hours(cell.DraftHours)}. {WeekGridLabels.CopyHint(cell.Notes)}";
+
+    /// <summary>Copies the note of a cell as sent to Forecast, to paste it there.</summary>
+    private async Task CopyAsync(string? notes)
     {
+        if (WeekGridLabels.CellTooltip(notes) is not { } text)
+        {
+            (copyMessage, copyFailed) = (WeekGridLabels.CopiedMessage(null), false);
+            return;
+        }
+
         try
         {
-            await JS.InvokeVoidAsync("navigator.clipboard.writeText", notes);
-            copied = notes;
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            (copied, copyMessage, copyFailed) = (text, WeekGridLabels.CopiedMessage(text), false);
+        }
+        catch (JSDisconnectedException)
+        {
+            // Circuit closed: nothing to report.
         }
         catch (JSException)
         {
-            // Clipboard refused (insecure context or no permission): the note stays visible to copy by hand.
+            // Clipboard refused (insecure context or no permission).
+            (copyMessage, copyFailed) = (WeekGridLabels.CopyFailed, true);
         }
     }
 

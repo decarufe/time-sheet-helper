@@ -7,6 +7,11 @@ public sealed record SuggestionOption(string Primary, string? Secondary = null, 
 public sealed record SuggestionBatch(IReadOnlyList<SuggestionOption> Options, bool HasMore = false, string? Error = null)
 {
     public static SuggestionBatch Empty { get; } = new([]);
+
+    /// <summary>There was nothing to search in: the list closes instead of saying that nothing was found.</summary>
+    public static SuggestionBatch NothingToList { get; } = new([]) { KeepClosed = true };
+
+    public bool KeepClosed { get; private init; }
 }
 
 public enum SuggestionStatus { Closed, Loading, Results, Empty, Error }
@@ -23,7 +28,6 @@ public sealed class SuggestionSearch : IDisposable
     private readonly Func<string, CancellationToken, Task<SuggestionBatch>> _search;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly TimeSpan _debounce;
-    private readonly int _minLength;
     private CancellationTokenSource? _cts;
     private int _version;
     private bool _disposed;
@@ -35,12 +39,15 @@ public sealed class SuggestionSearch : IDisposable
         Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         _search = search;
-        _minLength = minLength;
+        MinLength = minLength;
         _debounce = debounce ?? DefaultDebounce;
         _delay = delay ?? ((span, token) => Task.Delay(span, token));
     }
 
     public event Action? Changed;
+
+    /// <summary>Shorter texts are not searched; 0 when there is something to list before anything is typed.</summary>
+    public int MinLength { get; set; }
 
     public SuggestionStatus Status { get; private set; } = SuggestionStatus.Closed;
 
@@ -65,14 +72,22 @@ public sealed class SuggestionSearch : IDisposable
     {
         var query = (text ?? "").Trim();
         var (version, token) = Restart();
-        if (query.Length < _minLength)
+        if (query.Length < MinLength)
         {
             Show(SuggestionStatus.Closed, [], false, null);
             return Task.CompletedTask;
         }
 
         Show(SuggestionStatus.Loading, [], false, null);
-        return RunAsync(query, version, token);
+        return RunAsync(query, _debounce, version, token);
+    }
+
+    /// <summary>Lists everything, whatever the field holds, without waiting: the user opened the list instead of typing.</summary>
+    public Task BrowseAsync()
+    {
+        var (version, token) = Restart();
+        Show(SuggestionStatus.Loading, [], false, null);
+        return RunAsync("", TimeSpan.Zero, version, token);
     }
 
     /// <summary>Moves the highlight by <paramref name="delta"/> lines, wrapping around; the first move goes to the first (or last) line.</summary>
@@ -102,12 +117,13 @@ public sealed class SuggestionSearch : IDisposable
         Release();
     }
 
-    private async Task RunAsync(string query, int version, CancellationToken token)
+    private async Task RunAsync(string query, TimeSpan debounce, int version, CancellationToken token)
     {
         SuggestionBatch batch;
         try
         {
-            await _delay(_debounce, token);
+            if (debounce > TimeSpan.Zero)
+                await _delay(debounce, token);
             batch = await _search(query, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -125,7 +141,8 @@ public sealed class SuggestionSearch : IDisposable
         if (version != _version)
             return;
 
-        var status = batch.Options.Count > 0 ? SuggestionStatus.Results
+        var status = batch.KeepClosed ? SuggestionStatus.Closed
+            : batch.Options.Count > 0 ? SuggestionStatus.Results
             : batch.Error is not null ? SuggestionStatus.Error
             : SuggestionStatus.Empty;
         Show(status, batch.Options, batch.HasMore, batch.Error);

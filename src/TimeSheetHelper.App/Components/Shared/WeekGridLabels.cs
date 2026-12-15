@@ -3,7 +3,7 @@ using TimeSheetHelper.Forecast;
 
 namespace TimeSheetHelper.App.Components.Shared;
 
-/// <summary>What the week grid says: the group of a task line, the tooltip and the copy of an hours cell.</summary>
+/// <summary>What the week grid says: the group of a task line, the tooltip and the copy of an hours cell (also used by the day panel of « Soumettre »).</summary>
 public static class WeekGridLabels
 {
     public const string SentGroup = "Envoyé à Forecast";
@@ -27,6 +27,12 @@ public static class WeekGridLabels
     /// </summary>
     public static string CellTitle(decimal confirmed, decimal observed, decimal unreviewed, string? notes) =>
         TimesheetUi.HoursDetail(confirmed, observed, unreviewed) + (CellTooltip(notes) is { } text ? $"\n{text}" : "");
+
+    public const string CopyFailed = "Le presse-papiers est inaccessible : le commentaire reste lisible dans l'infobulle de la cellule.";
+
+    /// <summary>What a click on an hours cell does, for screen readers.</summary>
+    public static string CopyHint(string? notes) =>
+        CellTooltip(notes) is null ? "Aucun commentaire." : "Copier le commentaire.";
 
     /// <summary>What a click on an hours cell reports.</summary>
     public static string CopiedMessage(string? notes) =>

@@ -47,8 +47,22 @@ public sealed class TaskFormState
 
     public string TaskCode { get => _taskCode.Value; set => _taskCode.Value = value ?? ""; }
 
-    /// <summary>The Forecast project the project field stands for, to narrow a task search; null once the name was changed by hand.</summary>
-    public int? ProjectIdForSearch => _projectId is { } id && Same(Project, _projectIdName) ? id : null;
+    /// <summary>
+    /// The Forecast project whose tasks are searched: the number typed by the user (even when the name is the user's own), else the
+    /// project Forecast filled; null once the name of that one was changed by hand.
+    /// </summary>
+    public int? ProjectIdForSearch
+    {
+        get
+        {
+            if (!IsAuto(_projectCode) && ForecastLookup.ProjectIdOf(ProjectCode) is { } typed)
+                return typed;
+            return _projectId is { } id && Same(Project, _projectIdName) ? id : null;
+        }
+    }
+
+    /// <summary>A project name or number is entered: its tasks can be listed before anything is typed.</summary>
+    public bool HasProject => !string.IsNullOrWhiteSpace(Project) || !string.IsNullOrWhiteSpace(ProjectCode);
 
     /// <summary>"1078" and "p1078" give "P1078"; empty stays empty; anything else is only upper-cased (the form reports it as invalid).</summary>
     public static string NormalizeProjectNumber(string? text) => Normalize(text, 'P');

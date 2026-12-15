@@ -73,6 +73,40 @@ public sealed class SuggestionSearchTests
     }
 
     [Fact]
+    public async Task Browsing_lists_everything_at_once_then_typing_filters_from_the_first_character()
+    {
+        var delay = new ManualDelay();
+        var search = new ManualSearch();
+        using var suggestions = Create(search.Run, delay.Wait);
+        suggestions.MinLength = 0;
+
+        var browsing = suggestions.BrowseAsync();
+        Assert.Equal((0, SuggestionStatus.Loading), (delay.Calls, suggestions.Status));
+        search.Answer(0, Batch(Alpha, Beta));
+        await browsing;
+        Assert.Equal([Alpha, Beta], suggestions.Options);
+
+        var typing = suggestions.InputAsync("b");
+        delay.Release(0);
+        await Until(() => search.Queries.Count == 2);
+        search.Answer(1, Batch(Beta));
+        await typing;
+
+        Assert.Equal(["", "b"], search.Queries);
+        Assert.Equal([Beta], suggestions.Options);
+    }
+
+    [Fact]
+    public async Task A_search_with_nothing_to_search_in_closes_the_list()
+    {
+        using var suggestions = Create((_, _) => Task.FromResult(SuggestionBatch.NothingToList));
+
+        await suggestions.BrowseAsync();
+
+        Assert.False(suggestions.IsOpen);
+    }
+
+    [Fact]
     public async Task The_search_waits_for_the_debounce_delay_and_shows_loading_meanwhile()
     {
         var delay = new ManualDelay();
