@@ -39,6 +39,15 @@ public static class ForecastSuggestions
             : new SuggestionOption(task.Name, Join(" · ", task.Code, project, task.ClientName), task);
     }
 
+    /// <summary>A task line in the list of one project: the project is not repeated, a completed task says so.</summary>
+    public static SuggestionOption ProjectTaskOption(ForecastTaskMatch task, bool numberFirst = false)
+    {
+        var done = task.IsDone ? "Terminée" : null;
+        return numberFirst
+            ? new SuggestionOption(Join(" · ", task.Code, task.Name), done, task)
+            : new SuggestionOption(task.Name, Join(" · ", task.Code, done), task);
+    }
+
     public static SuggestionOption KnownProjectOption(string name) => new(name, "Projet déjà enregistré", name);
 
     /// <summary>
@@ -67,6 +76,35 @@ public static class ForecastSuggestions
 
     public static SuggestionBatch TaskBatch(ForecastLookupResult<ForecastTaskMatch> result, bool numberFirst) =>
         new(result.Items.Select(t => TaskOption(t, numberFirst)).ToList(), result.HasMore, result.Error);
+
+    /// <summary>
+    /// The lines of the task fields. With a project in the form (its number, or a name that is exactly one Forecast project), its tasks:
+    /// all of them while nothing is typed, then those that match. Without one, a search in the whole company once enough is typed.
+    /// </summary>
+    public static async Task<SuggestionBatch> TaskBatchAsync(
+        IForecastLookup lookup, TaskFormState state, string text, bool numberFirst, CancellationToken token)
+    {
+        var projectId = state.ProjectIdForSearch;
+        if (projectId is null && state.HasProject)
+        {
+            var named = await lookup.SearchProjectsAsync(state.Project, token);
+            if (text.Length == 0 && named.Error is { } error)
+                return new SuggestionBatch([], Error: error);
+            var name = ForecastCodes.Normalize(state.Project);
+            var same = named.Items.Where(p => ForecastCodes.Normalize(p.Name) == name).ToList();
+            projectId = same.Count == 1 ? same[0].Id : null;
+        }
+
+        if (projectId is { } id)
+        {
+            var tasks = await lookup.ListProjectTasksAsync(id, text, token);
+            return new SuggestionBatch(tasks.Items.Select(t => ProjectTaskOption(t, numberFirst)).ToList(), tasks.HasMore, tasks.Error);
+        }
+
+        return text.Length < ForecastLookup.MinQueryLength
+            ? SuggestionBatch.NothingToList
+            : TaskBatch(await lookup.SearchTasksAsync(text, null, token), numberFirst);
+    }
 
     /// <summary>The line read out under a list: how many were found, or why nothing is listed.</summary>
     public static string StatusText(SuggestionSearch search) => search.Status switch

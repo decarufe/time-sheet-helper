@@ -163,21 +163,92 @@ public sealed class ForecastSuggestionsTests
         Assert.Equal("Connexion à Forecast requise.", ForecastSuggestions.StatusText(search));
     }
 
+    // ----- the tasks of the project of the form
+
+    private static FakeForecastLookup TwoProjects()
+    {
+        var lookup = new FakeForecastLookup();
+        lookup.Projects.Add(Intranet);
+        lookup.Tasks.Add(Build);
+        lookup.Tasks.Add(new ForecastTaskMatch("T35700", "Revue", null, 1078, "P1078", "Intranet Centre de Marque", null) { IsDone = true });
+        lookup.Tasks.Add(new ForecastTaskMatch("T40000", "Build du portail", null, 2000, "P2000", "Portail client", null));
+        return lookup;
+    }
+
+    private static Task<SuggestionBatch> Tasks(FakeForecastLookup lookup, TaskFormState state, string text, bool numberFirst = false) =>
+        ForecastSuggestions.TaskBatchAsync(lookup, state, text, numberFirst, CancellationToken.None);
+
     [Fact]
     public async Task The_task_search_is_scoped_to_the_project_of_the_form_once_one_is_chosen()
     {
-        var lookup = new FakeForecastLookup();
-        lookup.Tasks.Add(Build);
-        lookup.Tasks.Add(new ForecastTaskMatch("T40000", "Build du portail", null, 2000, "P2000", "Portail client", null));
+        var lookup = TwoProjects();
         var state = new TaskFormState();
 
-        var before = await lookup.SearchTasksAsync("build", state.ProjectIdForSearch);
+        var before = await Tasks(lookup, state, "build");
         state.ChooseProject(Intranet);
-        var after = await lookup.SearchTasksAsync("build", state.ProjectIdForSearch);
+        var after = await Tasks(lookup, state, "build");
 
-        Assert.Equal(2, before.Items.Count);
-        Assert.Equal("T35647", Assert.Single(after.Items).Code);
-        Assert.Null(lookup.TaskQueries[0].ProjectId);
-        Assert.Equal(1078, lookup.TaskQueries[1].ProjectId);
+        Assert.Equal(2, before.Options.Count);
+        Assert.Same(Build, Assert.Single(after.Options).Tag);
+        Assert.Equal(("build", null), Assert.Single(lookup.TaskQueries));
+        Assert.Equal((1078, "build"), Assert.Single(lookup.ProjectTaskQueries));
+    }
+
+    [Theory]
+    [InlineData("", "P1078")]
+    [InlineData("", "1078")]
+    [InlineData("Nom à moi", "P1078")]
+    [InlineData("intranet centre de marque", "")]
+    public async Task All_the_tasks_are_listed_before_typing_when_a_project_number_or_its_exact_name_is_entered(string project, string number)
+    {
+        var lookup = TwoProjects();
+
+        var batch = await Tasks(lookup, new TaskFormState { Project = project, ProjectCode = number }, "");
+
+        Assert.Equal(["Build du tableau de bord", "Revue"], batch.Options.Select(o => o.Primary));
+        Assert.Equal(["T35647", "T35700 · Terminée"], batch.Options.Select(o => o.Secondary));
+    }
+
+    [Fact]
+    public async Task Under_the_number_field_the_number_leads()
+    {
+        var batch = await Tasks(TwoProjects(), new TaskFormState { ProjectCode = "P1078" }, "357", numberFirst: true);
+
+        var option = Assert.Single(batch.Options);
+        Assert.Equal(("T35700 · Revue", "Terminée"), (option.Primary, option.Secondary));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Internal Time")]
+    public async Task Without_a_Forecast_project_nothing_opens_until_enough_is_typed_for_a_company_wide_search(string project)
+    {
+        var lookup = TwoProjects();
+        var state = new TaskFormState { Project = project };
+
+        Assert.True((await Tasks(lookup, state, "")).KeepClosed);
+        Assert.True((await Tasks(lookup, state, "b")).KeepClosed);
+        Assert.Equal(2, (await Tasks(lookup, state, "build")).Options.Count);
+        Assert.Empty(lookup.ProjectTaskQueries);
+    }
+
+    [Fact]
+    public async Task A_name_shared_by_two_projects_lists_neither()
+    {
+        var lookup = TwoProjects();
+        lookup.Projects.Add(Intranet with { Id = 1079, Code = "P1079" });
+
+        Assert.True((await Tasks(lookup, new TaskFormState { Project = Intranet.Name }, "")).KeepClosed);
+        Assert.Empty(lookup.ProjectTaskQueries);
+    }
+
+    [Theory]
+    [InlineData("Intranet", "")]
+    [InlineData("", "P1078")]
+    public async Task Opening_the_list_says_why_Forecast_could_not_be_asked(string project, string number)
+    {
+        var lookup = new FakeForecastLookup { Error = "Connexion à Forecast requise." };
+
+        Assert.Equal("Connexion à Forecast requise.", (await Tasks(lookup, new TaskFormState { Project = project, ProjectCode = number }, "")).Error);
     }
 }

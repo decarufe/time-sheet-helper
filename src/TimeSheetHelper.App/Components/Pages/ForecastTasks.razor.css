@@ -222,7 +222,7 @@ button.star.on {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 10;
+  z-index: 900;
 }
 .dialog {
   background: var(--bg);
@@ -231,6 +231,11 @@ button.star.on {
   border-radius: 8px;
   padding: 16px;
   width: min(480px, calc(100vw - 32px));
+}
+/* The task form: long project and task names. */
+.dialog.wide {
+  width: min(960px, calc(100vw - 32px));
+  box-sizing: border-box;
 }
 .dialog h3 {
   margin: 0 0 8px;

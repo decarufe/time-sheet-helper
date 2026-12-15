@@ -267,6 +267,32 @@ public sealed class TaskFormStateTests
         Assert.NotEqual(new AutoFillRequest("P1078", null).Key, new AutoFillRequest(null, "P1078").Key);
     }
 
+    // ----- the project whose tasks are listed
+
+    [Theory]
+    [InlineData("", "", false, null)]
+    [InlineData("Intranet", "", true, null)]
+    [InlineData("", "1078", true, 1078)]
+    [InlineData("Mon projet", "p1078", true, 1078)]
+    [InlineData("", "intranet", true, null)]
+    public void The_number_entered_tells_whose_tasks_to_list(string project, string number, bool hasProject, int? id)
+    {
+        var state = new TaskFormState { Project = project, ProjectCode = number };
+
+        Assert.Equal((hasProject, id), (state.HasProject, state.ProjectIdForSearch));
+    }
+
+    [Fact]
+    public void A_new_number_wins_over_the_project_picked_before()
+    {
+        var state = new TaskFormState();
+        state.ChooseProject(Intranet);
+
+        state.ProjectCode = "2000";
+
+        Assert.Equal(2000, state.ProjectIdForSearch);
+    }
+
     // ----- picking a suggestion
 
     [Fact]

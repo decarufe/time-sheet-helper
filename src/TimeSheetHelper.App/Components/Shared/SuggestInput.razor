@@ -10,7 +10,7 @@
            aria-controls="@(search.Options.Count > 0 ? listId : null)"
            aria-activedescendant="@ActiveOptionId"
            placeholder="@Placeholder" value="@Value"
-           @oninput="OnInputAsync" @onchange="OnChangeAsync" @onblur="OnBlur"
+           @onclick="OnClick" @oninput="OnInputAsync" @onchange="OnChangeAsync" @onblur="OnBlur"
            @onkeydown="OnKeyDownAsync" @onkeydown:stopPropagation="@search.IsOpen" />
 
     <span class="visually-hidden" role="status" aria-live="polite">@ForecastSuggestions.StatusText(search)</span>
@@ -89,6 +89,12 @@
 
     [Parameter] public int MinLength { get; set; } = TimeSheetHelper.Forecast.ForecastLookup.MinQueryLength;
 
+    /// <summary>
+    /// There is a short enough list to show before anything is typed: a click (or the down arrow) opens all of it
+    /// (<see cref="Search"/> is called with an empty text), then typing filters it from the first character.
+    /// </summary>
+    [Parameter] public bool Browsable { get; set; }
+
     public async ValueTask FocusAsync()
     {
         try { await input.FocusAsync(); }
@@ -100,6 +106,8 @@
         search = new SuggestionSearch((text, token) => Search(text, token), MinLength);
         search.Changed += OnSearchChanged;
     }
+
+    protected override void OnParametersSet() => search.MinLength = Browsable ? 0 : MinLength;
 
     private string? ActiveOptionId => search.ActiveIndex >= 0 && search.ActiveIndex < search.Options.Count ? OptionId(search.ActiveIndex) : null;
 
@@ -119,6 +127,12 @@
     private Task OnChangeAsync(ChangeEventArgs e) =>
         pickedSinceTyping ? Task.CompletedTask : OnCommit.InvokeAsync(e.Value?.ToString() ?? "");
 
+    private void OnClick()
+    {
+        if (Browsable && !search.IsOpen)
+            _ = search.BrowseAsync();
+    }
+
     private void OnBlur() => search.Close();
 
     private async Task OnKeyDownAsync(KeyboardEventArgs e)
@@ -127,6 +141,9 @@
         {
             case "ArrowDown" when search.IsOpen:
                 search.MoveActive(1);
+                break;
+            case "ArrowDown" when Browsable:
+                _ = search.BrowseAsync();
                 break;
             case "ArrowDown" when Value.Trim().Length > 0:
                 _ = search.InputAsync(Value);

@@ -47,13 +47,14 @@ public sealed class TaskFormStateGadgetTests
     }
 
     [Fact]
-    public void A_project_typed_by_hand_is_not_tied_to_the_forecast_project_so_the_task_search_stays_unscoped()
+    public void A_project_number_typed_by_hand_scopes_the_task_search_even_under_the_user_s_own_project_name()
     {
         var state = new TaskFormState { Project = "Mon projet", ProjectCode = "P1078" };
 
         state.ApplyAutoFill(Found(Intranet, null));
 
-        Assert.Null(state.ProjectIdForSearch);
+        Assert.Equal("Mon projet", state.Project);
+        Assert.Equal(1078, state.ProjectIdForSearch);
     }
 
     [Fact]
@@ -79,7 +80,7 @@ public sealed class TaskFormStateGadgetTests
         Assert.Equal("Réunions", state.Task);
         Assert.Equal("Mon projet", state.Project);
         Assert.Equal("P5", state.ProjectCode);
-        Assert.Null(state.ProjectIdForSearch);
+        Assert.Equal(5, state.ProjectIdForSearch);
         Assert.Empty(outcome.Notes);
     }
 }

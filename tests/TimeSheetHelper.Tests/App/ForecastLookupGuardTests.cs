@@ -85,6 +85,9 @@ public sealed class ForecastLookupGuardTests
         public Task<ForecastLookupResult<ForecastTaskMatch>> SearchTasksAsync(string? query, int? projectId = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<ForecastLookupResult<ForecastTaskMatch>> ListProjectTasksAsync(int projectId, string? filter = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<ForecastGetResult<ForecastProjectMatch>> GetProjectAsync(string? projectNumber, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 

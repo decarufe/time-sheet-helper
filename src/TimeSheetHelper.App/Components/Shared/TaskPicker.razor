@@ -11,7 +11,7 @@
 @inject ILogger<TaskPicker> Logger
 
 <div class="picker-backdrop" @onclick="CancelAsync"></div>
-<div class="picker" role="dialog" aria-modal="true" aria-labelledby="@titleId" @onkeydown="OnKeyDownAsync">
+<div class="@(creating && chosen is null ? "picker wide" : "picker")" role="dialog" aria-modal="true" aria-labelledby="@titleId" @onkeydown="OnKeyDownAsync">
     <header>
         <h2 id="@titleId">@Title</h2>
         <button type="button" class="close" @onclick="CancelAsync" aria-label="Fermer">✕</button>

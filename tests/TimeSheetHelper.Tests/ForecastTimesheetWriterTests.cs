@@ -63,6 +63,9 @@ internal sealed class FakeForecastClient : IForecastToolClient
     /// <summary>Tasks of "list_project_tasks" (see <see cref="AddPreflightTools"/>).</summary>
     public List<(int Id, string Name, bool IsDone, bool Blocked, string Unit, double Estimate, double Actual)> ProjectTasks { get; } = [];
 
+    /// <summary>"list_project_tasks" says it capped its list.</summary>
+    public bool ProjectTasksTruncated { get; set; }
+
     /// <summary>Offers "list_project_tasks" (and "search_projects", for the project stage).</summary>
     public FakeForecastClient AddPreflightTools()
     {
@@ -176,6 +179,7 @@ internal sealed class FakeForecastClient : IForecastToolClient
                     tool = "list_project_tasks",
                     found = true,
                     count = ProjectTasks.Count,
+                    truncated = ProjectTasksTruncated,
                     project_id = Convert.ToInt32(arguments["project_id"]),
                     tasks = ProjectTasks.Select(t => new
                     {

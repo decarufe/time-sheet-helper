@@ -17,6 +17,8 @@ internal sealed class FakeForecastLookup : IForecastLookup
 
     public List<(string? Query, int? ProjectId)> TaskQueries { get; } = [];
 
+    public List<(int ProjectId, string? Filter)> ProjectTaskQueries { get; } = [];
+
     public List<(string? Project, string? Task)> AutoFillCalls { get; } = [];
 
     public Task<ForecastLookupResult<ForecastProjectMatch>> SearchProjectsAsync(string? query, CancellationToken cancellationToken = default)
@@ -36,6 +38,16 @@ internal sealed class FakeForecastLookup : IForecastLookup
         if (Error is not null)
             return Task.FromResult(ForecastLookupResult<ForecastTaskMatch>.Failure(Error));
         var found = Tasks.Where(t => (projectId is null || t.ProjectId == projectId) && Matches(query, t.Name, t.Code)).ToList();
+        return Task.FromResult(new ForecastLookupResult<ForecastTaskMatch>(found, found.Count));
+    }
+
+    public Task<ForecastLookupResult<ForecastTaskMatch>> ListProjectTasksAsync(int projectId, string? filter = null, CancellationToken cancellationToken = default)
+    {
+        ProjectTaskQueries.Add((projectId, filter));
+        cancellationToken.ThrowIfCancellationRequested();
+        if (Error is not null)
+            return Task.FromResult(ForecastLookupResult<ForecastTaskMatch>.Failure(Error));
+        var found = Tasks.Where(t => t.ProjectId == projectId && Matches(filter, t.Name, t.Code)).ToList();
         return Task.FromResult(new ForecastLookupResult<ForecastTaskMatch>(found, found.Count));
     }
 
