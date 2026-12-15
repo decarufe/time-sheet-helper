@@ -881,7 +881,7 @@
     // The tooltip shows the comments only; screen readers still get the task, the day and the hours.
     private static string CellAriaLabel(Row row, DateOnly day, Cell cell) =>
         $"{row.Name} — {day.ToString("dddd d MMMM", TimesheetUi.French)} : {TimesheetUi.HoursDetail(cell.Hours, cell.Observed, cell.Pending)}. "
-        + (WeekGridLabels.CellTooltip(cell.Notes) is null ? "Aucun commentaire." : "Copier le commentaire.");
+        + WeekGridLabels.CopyHint(cell.Notes);
 
     /// <summary>Copies the note of a cell as sent to Forecast, to paste it there.</summary>
     private async Task CopyNotesAsync(string? notes)
@@ -903,7 +903,7 @@
         }
         catch (JSException)
         {
-            Fail("Le presse-papiers est inaccessible : le commentaire reste lisible dans l'infobulle de la cellule.");
+            Fail(WeekGridLabels.CopyFailed);
         }
     }
 

@@ -150,8 +150,7 @@ public static class DayPlanner
         var manual = new ManualGroup(
             manualIds,
             manualIds.Sum(id => draft[id]),
-            byHand.Count > 0 ? byHand.Sum(e => e.Hours) : null,
-            manualIds.ToDictionary(id => id, id => NotesOf(draftEntries.Where(e => e.Date == date && e.ForecastTaskId == id))));
+            byHand.Count > 0 ? byHand.Sum(e => e.Hours) : null);
 
         var complete = forecast.IsComplete;
         var attribution = complete
@@ -162,7 +161,11 @@ public static class DayPlanner
 
         var cells = ids
             .Select(id => PlanCell(id, date, draft, sent, ignoredTaskIds, tasks, restIds.Contains(id) ? RestCapabilities : capabilities, forecast, attribution, manual)
-                is var cell && restIds.Contains(id) ? cell with { Channel = CellChannel.Rest } : cell)
+                with
+                {
+                    Notes = NotesOf(draftEntries.Where(e => e.Date == date && e.ForecastTaskId == id)),
+                    Channel = restIds.Contains(id) ? CellChannel.Rest : CellChannel.Mcp,
+                })
             .OrderBy(c => c.TaskDisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(c => c.ForecastTaskId)
             .ToList();
@@ -205,8 +208,7 @@ public static class DayPlanner
                 + (forecast.Detail is { } detail ? $" (Détail : {detail})" : ""));
 
         if (manual.TaskIds.Contains(id))
-            return Cell(manual.IsEntered ? CellState.ManualEntered : CellState.ManualToEnter, CellOperation.None, forecastHours: manual.ForecastHours)
-                with { Notes = manual.Notes[id] };
+            return Cell(manual.IsEntered ? CellState.ManualEntered : CellState.ManualToEnter, CellOperation.None, forecastHours: manual.ForecastHours);
 
         if (attribution.Ambiguous.TryGetValue(id, out var ambiguous))
             return Cell(CellState.Conflict, CellOperation.None,
@@ -342,7 +344,7 @@ public static class DayPlanner
     /// The internal time cells of the day. Forecast does not say which category a registration without project belongs to, so they are
     /// compared as a group: entered when Forecast holds at least the hours of the draft.
     /// </summary>
-    private sealed record ManualGroup(IReadOnlySet<int> TaskIds, decimal DraftHours, decimal? ForecastHours, IReadOnlyDictionary<int, string?> Notes)
+    private sealed record ManualGroup(IReadOnlySet<int> TaskIds, decimal DraftHours, decimal? ForecastHours)
     {
         public bool IsEntered => ForecastHours is { } f && f >= DraftHours - ForecastFillPlanner.Tolerance;
     }

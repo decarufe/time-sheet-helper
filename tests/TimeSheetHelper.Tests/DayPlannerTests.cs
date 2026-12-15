@@ -57,6 +57,22 @@ public sealed class DayPlannerTests
     }
 
     [Fact]
+    public void A_cell_carries_its_notes_whatever_its_state()
+    {
+        var noted = new TimesheetEntry { Date = Day, ForecastTaskId = 1, Hours = 4m, Notes = " Revue PR " };
+        var otherDay = new TimesheetEntry { Date = Day.AddDays(1), ForecastTaskId = 1, Hours = 1m, Notes = "Démo" };
+
+        string? Notes(ForecastDayRead read, IReadOnlySet<int>? ignored = null) => Cell(Plan([noted, otherDay], read, ignored: ignored), 1).Notes;
+
+        Assert.Equal("Revue PR", Notes(Read()));
+        Assert.Equal("Revue PR", Notes(Read(Remote("T1001", 4m, "e1"))));
+        Assert.Equal("Revue PR", Notes(Read(Remote("T1001", 2m, "e1"))));
+        Assert.Equal("Revue PR", Notes(new ForecastDayRead(Day, [], false, "tronqué")));
+        Assert.Equal("Revue PR", Notes(Read(), new HashSet<int> { 1 }));
+        Assert.Null(Cell(Plan([Draft(2, 1m)], Read()), 2).Notes);
+    }
+
+    [Fact]
     public void A_day_with_time_left_to_review_cannot_be_sent_even_when_its_confirmed_hours_are_ready()
     {
         var plan = DayPlanner.Plan(Week, Day, [Draft(1, 4m)], Read(), null, new HashSet<int>(), _tasks, All, unreviewedHours: 0.5m);

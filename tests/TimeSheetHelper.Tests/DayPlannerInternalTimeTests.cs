@@ -129,7 +129,7 @@ public sealed class DayPlannerInternalTimeTests
     }
 
     [Fact]
-    public void Internal_time_carries_the_notes_of_the_draft_to_copy_into_Forecast()
+    public void Every_cell_carries_the_notes_of_the_draft_to_copy_into_Forecast()
     {
         var plan = Plan(
         [
@@ -140,7 +140,7 @@ public sealed class DayPlannerInternalTimeTests
         ], Read());
 
         Assert.Equal("Course ; Yoga", Cell(plan, 7).Notes);
-        Assert.Null(Cell(plan, 1).Notes);
+        Assert.Equal("Dev", Cell(plan, 1).Notes);
     }
 
     [Fact]

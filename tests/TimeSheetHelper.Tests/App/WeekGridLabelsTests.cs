@@ -52,4 +52,11 @@ public sealed class WeekGridLabelsTests
         Assert.Equal("Commentaire copié : « Revue PR ; Démo »", WeekGridLabels.CopiedMessage("Revue PR ; Démo"));
         Assert.Equal("Aucun commentaire à copier pour cette cellule.", WeekGridLabels.CopiedMessage(" "));
     }
+
+    [Fact]
+    public void Screen_readers_hear_whether_the_hours_have_a_comment_to_copy()
+    {
+        Assert.Equal("Copier le commentaire.", WeekGridLabels.CopyHint("Revue PR"));
+        Assert.Equal("Aucun commentaire.", WeekGridLabels.CopyHint(" "));
+    }
 }
